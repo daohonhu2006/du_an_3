@@ -40,6 +40,13 @@ window.PROFILE_CONFIG = {
   showEditButton: false,
   ownerPinHash: "eff8812b7de82e438dea4b0d95925569b3e3783f75d1e327fe35f4cdc77a1e33",
 
+  // Đồng bộ tức thì 1 giây giữa điện thoại, máy tính & khách xem qua Supabase
+  // Sau khi tạo project Supabase miễn phí và chạy supabase-setup.sql, điền Project URL và Anon Public Key vào 2 dòng dưới
+  cloudSync: {
+    supabaseUrl: "",
+    supabaseAnonKey: "",
+  },
+
   // Thông tin hồ sơ hiển thị đầu trang
   profile: {
     name: "Đào Hồ Như",

@@ -53,6 +53,8 @@
   const IDB_SRC_PREFIX = "__idb__:";
   const MAX_EMBED_AUDIO_BYTES = 4 * 1024 * 1024;
   const OWNER_SESSION_KEY = "du_an_3_owner_session_v1";
+  const OWNER_PIN_SESSION_KEY = "du_an_3_owner_pin_v1";
+  const CLOUD_VERSION_KEY = "du_an_3_cloud_updated_at_v1";
 
   const DEFAULT_CONFIG = cloneData(window.PROFILE_CONFIG || {});
   let activeConfig = loadInitialConfig();
@@ -78,6 +80,9 @@
   let idbPendingWritePromise = Promise.resolve(false);
   let idbPendingRestore = false;
   let sessionOwnerUnlocked = false;
+  let sessionOwnerPin = "";
+  let cloudPushTimer = null;
+  let pendingCloudPushAfterAuth = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -164,6 +169,7 @@
           return {
             ...base,
             ...parsed,
+            cloudSync: cloneData(base.cloudSync || { supabaseUrl: "", supabaseAnonKey: "" }),
             ownerPinHash: localOwner
               ? (parsed.ownerPinHash !== undefined ? parsed.ownerPinHash : (base.ownerPinHash || ""))
               : (base.ownerPinHash || ""),
@@ -333,7 +339,227 @@
     return job;
   }
 
-  function persistPreviewConfig() {
+  function getCloudSyncConfig() {
+    const cs = (DEFAULT_CONFIG && DEFAULT_CONFIG.cloudSync) || {};
+    const url = String(cs.supabaseUrl || "").trim().replace(/\/+$/, "");
+    const key = String(cs.supabaseAnonKey || "").trim();
+    if (!url || !key || !/^https?:\/\//i.test(url)) return null;
+    return { url, key };
+  }
+
+  async function supabaseRequest(path, options = {}) {
+    const cfg = getCloudSyncConfig();
+    if (!cfg || typeof fetch !== "function") return null;
+    const headers = {
+      apikey: cfg.key,
+      Authorization: `Bearer ${cfg.key}`,
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {}),
+    };
+    return fetch(`${cfg.url}${path}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body,
+      cache: "no-store",
+    });
+  }
+
+  async function buildCloudPayload() {
+    await idbPendingWritePromise;
+    const payload = cloneData(activeConfig);
+    payload.showEditButton = false;
+    delete payload.ownerPinHash;
+    delete payload.cloudSync;
+
+    const mu = payload.music;
+    if (mu && typeof mu.src === "string" && mu.src) {
+      const isLocalMarker =
+        mu.src.startsWith(IDB_SRC_PREFIX) ||
+        (localTempAudioName && mu.src === localTempAudioName);
+      if (isLocalMarker) {
+        if (idbAudioBlob && idbAudioBlob.size <= MAX_EMBED_AUDIO_BYTES) {
+          try {
+            mu.src = await blobToDataUrl(idbAudioBlob);
+          } catch (_err) {
+            mu.src = "";
+            mu.enabled = false;
+          }
+        } else {
+          if ($("toast") && idbAudioBlob) {
+            showToast("⚠ Bài hát > 4MB quá nặng để đồng bộ qua Cloud — hãy chọn bài <= 4MB hoặc dùng link nhạc. Các mục khác vẫn được đồng bộ!");
+          }
+          mu.src = "";
+          mu.enabled = false;
+        }
+      }
+    }
+    return payload;
+  }
+
+  async function pushConfigToCloud({ showSuccessToast = false } = {}) {
+    const cfg = getCloudSyncConfig();
+    if (!cfg || !canEditMode()) return false;
+
+    if (!sessionOwnerPin) {
+      pendingCloudPushAfterAuth = true;
+      if ($("owner-auth-dialog") && !$("owner-auth-dialog").open) {
+        $("owner-pin-input").value = "";
+        $("owner-auth-error").textContent = "Nhập Mật khẩu Chủ trang 1 lần để đồng bộ lên Cloud.";
+        $("owner-auth-error").classList.remove("hidden");
+        $("owner-auth-dialog").showModal();
+      }
+      return false;
+    }
+
+    try {
+      const payload = await buildCloudPayload();
+      const resp = await supabaseRequest("/rest/v1/rpc/save_bio_config", {
+        method: "POST",
+        body: JSON.stringify({ p_pin: sessionOwnerPin, p_data: payload }),
+      });
+      if (!resp) return false;
+      const bodyText = await resp.text();
+      let json = null;
+      try {
+        json = bodyText ? JSON.parse(bodyText) : null;
+      } catch (_err) {
+        json = null;
+      }
+
+      if (!resp.ok) {
+        const errMsg = String((json && (json.message || json.hint || json.details)) || bodyText || "");
+        if (resp.status === 401 || resp.status === 403 || errMsg.includes("INVALID_OWNER_PIN")) {
+          sessionOwnerPin = "";
+          try {
+            if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(OWNER_PIN_SESSION_KEY);
+          } catch (_err) {
+            // Bỏ qua lỗi sessionStorage
+          }
+          pendingCloudPushAfterAuth = true;
+          if ($("owner-auth-dialog") && !$("owner-auth-dialog").open) {
+            $("owner-pin-input").value = "";
+            $("owner-auth-error").textContent = "Mật khẩu đồng bộ chưa khớp — nhập lại mật khẩu chủ trang.";
+            $("owner-auth-error").classList.remove("hidden");
+            $("owner-auth-dialog").showModal();
+          }
+          return false;
+        }
+        if ($("toast")) {
+          showToast(`⚠ Chưa đồng bộ được Cloud (${resp.status}) — đã lưu tạm trên máy.`);
+        }
+        return false;
+      }
+
+      if (json && json.updated_at) {
+        try {
+          localStorage.setItem(CLOUD_VERSION_KEY, String(json.updated_at));
+        } catch (_err) {
+          // Bỏ qua lỗi localStorage
+        }
+      }
+      if (showSuccessToast && $("toast")) {
+        showToast("☁️ Đã đồng bộ tức thì lên điện thoại, máy tính & web công khai!");
+      }
+      return true;
+    } catch (_err) {
+      if (showSuccessToast && $("toast")) {
+        showToast("⚠ Mạng chập chờn chưa đẩy lên Cloud được — đã lưu tạm trên máy.");
+      }
+      return false;
+    }
+  }
+
+  function scheduleCloudPush(immediate = false) {
+    if (!getCloudSyncConfig() || !canEditMode()) return;
+    if (cloudPushTimer) {
+      clearTimeout(cloudPushTimer);
+      cloudPushTimer = null;
+    }
+    if (immediate) {
+      pushConfigToCloud({ showSuccessToast: true });
+      return;
+    }
+    cloudPushTimer = setTimeout(() => {
+      cloudPushTimer = null;
+      pushConfigToCloud({ showSuccessToast: false });
+    }, 450);
+  }
+
+  async function syncConfigFromCloud() {
+    const cfg = getCloudSyncConfig();
+    if (!cfg) return false;
+    try {
+      const headResp = await supabaseRequest("/rest/v1/bio_state?id=eq.main&select=updated_at");
+      if (!headResp || !headResp.ok) return false;
+      const headRows = await headResp.json();
+      if (!Array.isArray(headRows) || headRows.length === 0 || !headRows[0].updated_at) {
+        return false;
+      }
+
+      const remoteUpdatedAt = String(headRows[0].updated_at);
+      const localVersion = localStorage.getItem(CLOUD_VERSION_KEY) || "";
+      const hasLocalSaved = Boolean(localStorage.getItem(STORAGE_KEY));
+      if (remoteUpdatedAt === localVersion && hasLocalSaved) {
+        return false;
+      }
+
+      const fullResp = await supabaseRequest("/rest/v1/bio_state?id=eq.main&select=data,updated_at");
+      if (!fullResp || !fullResp.ok) return false;
+      const fullRows = await fullResp.json();
+      if (!Array.isArray(fullRows) || !fullRows[0] || !fullRows[0].data || !fullRows[0].data.profile) {
+        return false;
+      }
+
+      const d = fullRows[0].data;
+      const base = cloneData(DEFAULT_CONFIG);
+      const localOwner = isLocalOwnerEnvironment();
+      activeConfig = {
+        ...base,
+        ...d,
+        cloudSync: cloneData(base.cloudSync || { supabaseUrl: "", supabaseAnonKey: "" }),
+        ownerPinHash: base.ownerPinHash || "",
+        showEditButton: localOwner ? Boolean(d.showEditButton) : Boolean(base.showEditButton),
+        customStyle: { ...(base.customStyle || {}), ...(d.customStyle || {}) },
+        driveLibrary: { ...(base.driveLibrary || {}), ...(d.driveLibrary || {}) },
+        showcase: { ...(base.showcase || {}), ...(d.showcase || {}) },
+        music: { ...(base.music || {}), ...(d.music || {}) },
+      };
+
+      const mu = activeConfig.music;
+      if (mu && mu.enabled && typeof mu.src === "string" && mu.src.startsWith("data:")) {
+        const blob = dataUrlToBlob(mu.src);
+        if (blob) {
+          const cleanName = ((mu.title || "nhac_nen").replace(/[^\w.-]+/g, "_") || "nhac_nen") + ".mp3";
+          if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+            URL.revokeObjectURL(localTempAudioUrl);
+          }
+          localTempAudioUrl = URL.createObjectURL(blob);
+          localTempAudioName = cleanName;
+          await saveAudioBlobToIdb(blob, cleanName, mu.src);
+        }
+      } else if (!mu || !mu.enabled || !mu.src || /^https?:\/\//i.test(String(mu.src || ""))) {
+        if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+          URL.revokeObjectURL(localTempAudioUrl);
+        }
+        localTempAudioUrl = null;
+        localTempAudioName = "";
+        await clearAudioBlobFromIdb();
+      }
+
+      try {
+        localStorage.setItem(CLOUD_VERSION_KEY, String(fullRows[0].updated_at || remoteUpdatedAt));
+      } catch (_err) {
+        // Bỏ qua lỗi localStorage
+      }
+      persistPreviewConfig({ skipCloudPush: true });
+      renderAll();
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function persistPreviewConfig(options = {}) {
     const storageCopy = cloneData(activeConfig);
     const mu = storageCopy && storageCopy.music;
     if (mu && typeof mu.src === "string" && mu.src) {
@@ -344,8 +570,10 @@
       }
     }
 
+    let savedLocal = false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy));
+      savedLocal = true;
     } catch (_err) {
       if (mu && typeof mu.src === "string" && mu.src.startsWith("data:")) {
         const blob = idbAudioBlob || dataUrlToBlob(mu.src);
@@ -358,15 +586,19 @@
           mu.src = IDB_SRC_PREFIX + fallbackName;
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy));
-            return;
+            savedLocal = true;
           } catch (_err2) {
             // Tiếp tục xuống thông báo bên dưới
           }
         }
       }
-      if ($("toast")) {
+      if (!savedLocal && $("toast")) {
         showToast("⚠ Bộ nhớ trình duyệt bị đầy do ảnh quá nặng — hãy dùng ảnh nhẹ hơn hoặc bấm '💾 Tải profile-config.js'.");
       }
+    }
+
+    if (!options.skipCloudPush && canEditMode() && getCloudSyncConfig()) {
+      scheduleCloudPush(Boolean(options.immediateSync));
     }
   }
 
@@ -684,13 +916,24 @@
   function restoreOwnerSession() {
     if (isLocalOwnerEnvironment()) {
       sessionOwnerUnlocked = true;
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          sessionOwnerPin = sessionStorage.getItem(OWNER_PIN_SESSION_KEY) || "";
+        }
+      } catch (_err) {
+        sessionOwnerPin = "";
+      }
       return;
     }
     const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
-    if (!expectedHash) return;
     try {
-      if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(OWNER_SESSION_KEY) === expectedHash) {
-        sessionOwnerUnlocked = true;
+      if (typeof sessionStorage !== "undefined") {
+        const storedSession = sessionStorage.getItem(OWNER_SESSION_KEY) || "";
+        const storedPin = sessionStorage.getItem(OWNER_PIN_SESSION_KEY) || "";
+        if ((expectedHash && storedSession === expectedHash) || (getCloudSyncConfig() && storedSession && storedPin)) {
+          sessionOwnerUnlocked = true;
+          sessionOwnerPin = storedPin;
+        }
       }
     } catch (_err) {
       // Bỏ qua lỗi đọc sessionStorage
@@ -718,6 +961,9 @@
     $("btn-open-music").classList.toggle("hidden", !canEdit);
     $("btn-edit-avatar").classList.toggle("hidden", !canEdit);
     $("btn-save-top").classList.toggle("hidden", !canEdit);
+    if ($("btn-save-top-label")) {
+      $("btn-save-top-label").textContent = getCloudSyncConfig() ? "☁️ Đồng bộ" : "💾 Lưu";
+    }
     $("btn-quick-add-link").classList.toggle("hidden", !canEdit);
     $("btn-quick-add-drive").classList.toggle("hidden", !canEdit);
     $("btn-quick-add-showcase").classList.toggle("hidden", !canEdit);
@@ -2008,12 +2254,48 @@
     };
   }
 
-  function applyEditorToPreview() {
+  async function applyEditorToPreview() {
     if (!requireOwnerMode()) return;
+    const newPin = $("ed-owner-pin") ? $("ed-owner-pin").value.trim() : "";
+    const clearPin = $("ed-clear-owner-pin") ? $("ed-clear-owner-pin").checked : false;
+    const cloudCfg = getCloudSyncConfig();
+    if (cloudCfg && clearPin) {
+      showToast("Khi dùng đồng bộ Supabase Cloud, cần giữ Mật khẩu Chủ trang để bảo vệ quyền sửa.");
+      if ($("ed-clear-owner-pin")) $("ed-clear-owner-pin").checked = false;
+    }
+
     activeConfig = collectEditorConfig();
-    persistPreviewConfig();
+
+    if (cloudCfg && newPin && newPin.length >= 4 && sessionOwnerPin && newPin !== sessionOwnerPin) {
+      try {
+        const resp = await supabaseRequest("/rest/v1/rpc/change_bio_pin", {
+          method: "POST",
+          body: JSON.stringify({ p_old_pin: sessionOwnerPin, p_new_pin: newPin }),
+        });
+        if (resp && resp.ok) {
+          sessionOwnerPin = newPin;
+          const newHash = sha256Hex(newPin);
+          activeConfig.ownerPinHash = newHash;
+          try {
+            if (typeof sessionStorage !== "undefined") {
+              sessionStorage.setItem(OWNER_SESSION_KEY, newHash);
+              sessionStorage.setItem(OWNER_PIN_SESSION_KEY, newPin);
+            }
+          } catch (_err) {
+            // Bỏ qua lỗi sessionStorage
+          }
+          showToast("Đã đổi Mật khẩu Chủ trang đồng bộ trên cả điện thoại & máy tính!");
+        }
+      } catch (_err) {
+        // Bỏ qua nếu offline
+      }
+    }
+
+    persistPreviewConfig({ immediateSync: true });
     renderAll();
-    showToast("Đã cập nhật giao diện xem trước!");
+    if (!cloudCfg) {
+      showToast("Đã cập nhật giao diện xem trước!");
+    }
   }
 
   function serializeConfigFile(cfg) {
@@ -2482,7 +2764,13 @@
     $("btn-music-edit-inline").addEventListener("click", openMusicDialog);
     $("btn-music-edit-embed").addEventListener("click", openMusicDialog);
     $("btn-music-empty-add").addEventListener("click", openMusicDialog);
-    $("btn-save-top").addEventListener("click", downloadConfigFile);
+    $("btn-save-top").addEventListener("click", () => {
+      if (getCloudSyncConfig()) {
+        pushConfigToCloud({ showSuccessToast: true });
+      } else {
+        downloadConfigFile();
+      }
+    });
     $("btn-open-editor").addEventListener("click", openEditor);
     $("btn-quick-add-link").addEventListener("click", () => openQuickLinkDialog(-1));
     $("btn-quick-add-drive").addEventListener("click", () => openQuickDriveDialog(-1));
@@ -2950,6 +3238,7 @@
     $("btn-reset-default").addEventListener("click", () => {
       if (!requireOwnerMode()) return;
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(CLOUD_VERSION_KEY);
       if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
         URL.revokeObjectURL(localTempAudioUrl);
       }
@@ -2958,24 +3247,50 @@
       lastPickedMediaFile = null;
       clearAudioBlobFromIdb();
       activeConfig = cloneData(DEFAULT_CONFIG);
+      persistPreviewConfig({ immediateSync: true });
       renderAll();
       openEditor();
       showToast("Đã khôi phục về mặc định!");
     });
 
-    $("owner-auth-form").addEventListener("submit", (e) => {
+    $("owner-auth-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const pin = $("owner-pin-input").value.trim();
       const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
-      if (!expectedHash) {
+      const cloudCfg = getCloudSyncConfig();
+      if (!expectedHash && !cloudCfg) {
         $("owner-auth-dialog").close();
         return;
       }
-      if (sha256Hex(pin) === expectedHash) {
+
+      let ok = false;
+      if (cloudCfg) {
+        try {
+          const resp = await supabaseRequest("/rest/v1/rpc/verify_bio_pin", {
+            method: "POST",
+            body: JSON.stringify({ p_pin: pin }),
+          });
+          if (resp && resp.ok) {
+            const val = await resp.json();
+            ok = val === true;
+          } else if (expectedHash) {
+            ok = sha256Hex(pin) === expectedHash;
+          }
+        } catch (_err) {
+          if (expectedHash) ok = sha256Hex(pin) === expectedHash;
+        }
+      } else {
+        ok = sha256Hex(pin) === expectedHash;
+      }
+
+      if (ok) {
         sessionOwnerUnlocked = true;
+        sessionOwnerPin = pin;
+        const hashVal = sha256Hex(pin);
         try {
           if (typeof sessionStorage !== "undefined") {
-            sessionStorage.setItem(OWNER_SESSION_KEY, expectedHash);
+            sessionStorage.setItem(OWNER_SESSION_KEY, expectedHash || hashVal);
+            sessionStorage.setItem(OWNER_PIN_SESSION_KEY, pin);
           }
         } catch (_err) {
           // Bỏ qua lỗi sessionStorage
@@ -2984,7 +3299,12 @@
         $("owner-auth-error").classList.add("hidden");
         $("owner-auth-dialog").close();
         renderAll();
-        showToast("Đã mở quyền Chủ trang (Lưu / Xóa / Sửa)!");
+        if (pendingCloudPushAfterAuth) {
+          pendingCloudPushAfterAuth = false;
+          pushConfigToCloud({ showSuccessToast: true });
+        } else {
+          showToast(cloudCfg ? "Đã mở quyền Chủ trang — mọi thay đổi sẽ tự đồng bộ 1 giây!" : "Đã mở quyền Chủ trang (Lưu / Xóa / Sửa)!");
+        }
       } else {
         $("owner-auth-error").textContent = "Mật khẩu chưa đúng — khách xem chỉ được truy cập liên kết và mua hàng.";
         $("owner-auth-error").classList.remove("hidden");
@@ -3046,7 +3366,7 @@
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get("edit") !== "1") return;
     const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
-    if (expectedHash) {
+    if (expectedHash || getCloudSyncConfig()) {
       $("owner-pin-input").value = "";
       $("owner-auth-error").classList.add("hidden");
       $("owner-auth-dialog").showModal();
@@ -3071,6 +3391,8 @@
     await restoreAudioFromIdb();
     if (urlParams.get("export") === "1") {
       promptExportSyncIfRequested();
+    } else {
+      await syncConfigFromCloud();
     }
   });
 })();
