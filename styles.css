@@ -889,40 +889,6 @@ body {
   line-height: 1.5;
 }
 
-/* Chân trang */
-.bio-footer {
-  margin-top: 22px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-item);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.footer-action-btn {
-  min-height: 44px;
-  padding: 6px 12px;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 0.86rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.footer-action-btn:hover {
-  background: var(--bg-pill);
-  color: var(--text-primary);
-}
-
-.footer-sep {
-  color: var(--text-muted);
-}
-
 /* Dialog / Modal */
 .modal-dialog {
   border: none;

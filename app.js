@@ -1688,32 +1688,6 @@
     box.appendChild(p);
   }
 
-  function downloadVCard() {
-    const p = activeConfig.profile || {};
-    const qc = activeConfig.quickContacts || {};
-    const phone = cleanPhone(qc.phone || qc.zaloPhone);
-    const url = window.location.href.split("?")[0];
-
-    const lines = [
-      "BEGIN:VCARD",
-      "VERSION:3.0",
-      `FN:${p.name || "Lien he"}`,
-    ];
-    if (phone) lines.push(`TEL;TYPE=CELL:${phone}`);
-    if (qc.email) lines.push(`EMAIL:${qc.email}`);
-    if (url.startsWith("http")) lines.push(`URL:${url}`);
-    if (p.bio) lines.push(`NOTE:${String(p.bio).replace(/\r?\n/g, " ")}`);
-    lines.push("END:VCARD");
-
-    const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/vcard;charset=utf-8" });
-    const dl = document.createElement("a");
-    dl.href = URL.createObjectURL(blob);
-    dl.download = "danh_ba.vcf";
-    dl.click();
-    setTimeout(() => URL.revokeObjectURL(dl.href), 1500);
-    showToast("Đã tải file danh bạ (.vcf)!");
-  }
-
   // -------------------------------------------------------------------
   // Studio Chỉnh Sửa Trực Quan
   // -------------------------------------------------------------------
@@ -2500,10 +2474,6 @@
 
   function bindEvents() {
     $("btn-share-top").addEventListener("click", openShareModal);
-    $("btn-copy-page-link").addEventListener("click", () => {
-      copyText(window.location.href.split("?")[0], "Đã copy link trang Bio!");
-    });
-    $("btn-save-vcard").addEventListener("click", downloadVCard);
 
     $("btn-open-theme").addEventListener("click", openThemeDialog);
     $("btn-open-music").addEventListener("click", openMusicDialog);
