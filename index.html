@@ -38,7 +38,7 @@
       </button>
 
       <div class="top-bar-actions">
-        <button type="button" id="btn-open-theme" class="pill-btn" title="Chỉnh màu &amp; ảnh nền" aria-label="Chỉnh màu và ảnh nền">
+        <button type="button" id="btn-open-theme" class="pill-btn hidden" title="Chỉnh màu &amp; ảnh nền" aria-label="Chỉnh màu và ảnh nền">
           🎨 Màu &amp; Nền
         </button>
         <button type="button" id="btn-open-music" class="pill-btn hidden" title="Chèn bài hát MP3 hoặc link nhạc" aria-label="Cài đặt bài hát nền">
@@ -47,7 +47,7 @@
         <button type="button" id="btn-save-top" class="pill-btn hidden" title="Tải profile-config.js sau khi chỉnh sửa" aria-label="Tải file cấu hình mới">
           💾 Lưu<span id="unsaved-dot" class="unsaved-dot hidden" aria-hidden="true"></span>
         </button>
-        <button type="button" id="btn-open-editor" class="pill-btn accent-pill" aria-label="Chỉnh sửa thông tin Bio">
+        <button type="button" id="btn-open-editor" class="pill-btn accent-pill hidden" aria-label="Chỉnh sửa thông tin Bio">
           ✏️ Sửa
         </button>
       </div>
@@ -164,7 +164,7 @@
       <section id="links-section" class="links-section" aria-label="Các liên kết mạng xã hội">
         <div class="section-header-row">
           <h2 class="section-label">KẾT NỐI VỚI MÌNH</h2>
-          <button type="button" id="btn-quick-add-link" class="section-add-btn" aria-label="Thêm liên kết mới">
+          <button type="button" id="btn-quick-add-link" class="section-add-btn hidden" aria-label="Thêm liên kết mới">
             ➕ Thêm link
           </button>
         </div>
@@ -178,7 +178,7 @@
             <h2 id="drive-section-title" class="section-label">KHO TÀI LIỆU HỌC TẬP</h2>
             <span class="drive-pill-tag">Google Drive</span>
           </div>
-          <button type="button" id="btn-quick-add-drive" class="section-add-btn" aria-label="Thêm tài liệu Drive mới">
+          <button type="button" id="btn-quick-add-drive" class="section-add-btn hidden" aria-label="Thêm tài liệu Drive mới">
             ➕ Thêm tài liệu
           </button>
         </div>
@@ -220,7 +220,7 @@
       <section id="showcase-section" class="showcase-section hidden" aria-label="Sản phẩm và gợi ý nổi bật">
         <div class="section-header-row">
           <h2 id="showcase-title" class="section-label">SẢN PHẨM &amp; GỢI Ý NỔI BẬT</h2>
-          <button type="button" id="btn-quick-add-showcase" class="section-add-btn" aria-label="Thêm thẻ sản phẩm nổi bật">
+          <button type="button" id="btn-quick-add-showcase" class="section-add-btn hidden" aria-label="Thêm thẻ sản phẩm nổi bật">
             ➕ Thêm thẻ 2 cột
           </button>
         </div>
@@ -501,7 +501,19 @@
             </label>
             <label class="checkbox-field">
               <input type="checkbox" id="ed-show-edit">
-              <span>Hiện nút "✏️ Chỉnh sửa" trên web (tắt đi khi đăng công khai, muốn mở lại chỉ cần thêm <code>?edit=1</code> vào cuối link)</span>
+              <span>Công khai nút sửa cho mọi người xem (Nên <strong>TẮT</strong> để chỉ mình bạn lưu, xóa &amp; sửa)</span>
+            </label>
+          </div>
+
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Mật khẩu Chủ trang (tùy chọn, dùng khi mở <code>?edit=1</code> trên web online)</span>
+              <input type="password" id="ed-owner-pin" autocomplete="new-password" placeholder="Nhập mật khẩu mới (hoặc để trống giữ nguyên)">
+              <span id="ed-owner-pin-status" class="modal-hint left-hint"></span>
+            </label>
+            <label class="checkbox-field">
+              <input type="checkbox" id="ed-clear-owner-pin">
+              <span>Xóa mật khẩu sửa online (chỉ cho sửa trên file <code>index.html</code> máy bạn)</span>
             </label>
           </div>
         </fieldset>
@@ -904,6 +916,30 @@
           <button type="button" class="secondary-btn" data-close-dialog="quick-showcase-dialog">Hủy</button>
           <button type="submit" class="secondary-btn">✔ Lưu lên trang</button>
           <button type="button" id="btn-qs-save-download" class="primary-btn">💾 Lưu &amp; Tải file</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại Xác Thực Chủ Trang -->
+  <dialog id="owner-auth-dialog" class="modal-dialog" aria-labelledby="owner-auth-title">
+    <form class="modal-box" id="owner-auth-form">
+      <div class="modal-header">
+        <div>
+          <h3 id="owner-auth-title">🔐 Xác Thực Chủ Trang</h3>
+          <p class="modal-sub">Chỉ chủ trang mới có quyền Lưu, Xóa và Chỉnh sửa nội dung.</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="owner-auth-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body quick-form-body">
+        <label class="field">
+          <span>Nhập Mật khẩu Chủ trang</span>
+          <input type="password" id="owner-pin-input" autocomplete="current-password" required placeholder="Nhập mật khẩu chủ trang...">
+        </label>
+        <p id="owner-auth-error" class="modal-hint left-hint hidden"></p>
+        <div class="quick-form-actions">
+          <button type="button" class="secondary-btn" data-close-dialog="owner-auth-dialog">Chỉ xem trang</button>
+          <button type="submit" class="primary-btn">🔓 Mở quyền chỉnh sửa</button>
         </div>
       </div>
     </form>

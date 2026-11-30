@@ -52,6 +52,7 @@
   const IDB_AUDIO_KEY = "bg_music";
   const IDB_SRC_PREFIX = "__idb__:";
   const MAX_EMBED_AUDIO_BYTES = 4 * 1024 * 1024;
+  const OWNER_SESSION_KEY = "du_an_3_owner_session_v1";
 
   const DEFAULT_CONFIG = cloneData(window.PROFILE_CONFIG || {});
   let activeConfig = loadInitialConfig();
@@ -76,6 +77,7 @@
   let idbConfirmedSaved = false;
   let idbPendingWritePromise = Promise.resolve(false);
   let idbPendingRestore = false;
+  let sessionOwnerUnlocked = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -83,8 +85,77 @@
     return JSON.parse(JSON.stringify(obj));
   }
 
+  function isLocalOwnerEnvironment() {
+    const loc = window.location || {};
+    const proto = loc.protocol || "";
+    const host = loc.hostname || "";
+    return proto === "file:" || host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  }
+
+  function encodeUtf8Bytes(str) {
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(String(str || ""));
+    }
+    const utf8 = unescape(encodeURIComponent(String(str || "")));
+    const arr = new Uint8Array(utf8.length);
+    for (let i = 0; i < utf8.length; i += 1) arr[i] = utf8.charCodeAt(i);
+    return arr;
+  }
+
+  function sha256Hex(str) {
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const bytes = encodeUtf8Bytes(str);
+    const bitLenHi = Math.floor((bytes.length * 8) / 0x100000000);
+    const bitLenLo = (bytes.length * 8) >>> 0;
+    const padLen = ((bytes.length + 9 + 63) >> 6) << 6;
+    const msg = new Uint8Array(padLen);
+    msg.set(bytes);
+    msg[bytes.length] = 0x80;
+    const dv = new DataView(msg.buffer);
+    dv.setUint32(padLen - 8, bitLenHi);
+    dv.setUint32(padLen - 4, bitLenLo);
+    const w = new Uint32Array(64);
+    const rotr = (n, x) => (x >>> n) | (x << (32 - n));
+
+    for (let off = 0; off < padLen; off += 64) {
+      for (let i = 0; i < 16; i += 1) w[i] = dv.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i += 1) {
+        const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i += 1) {
+        const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+        const ch = (e & f) ^ (~e & g);
+        const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+        const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0;
+      H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0;
+      H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map((x) => x.toString(16).padStart(8, "0")).join("");
+  }
+
   function loadInitialConfig() {
     const base = cloneData(DEFAULT_CONFIG);
+    const localOwner = isLocalOwnerEnvironment();
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
@@ -93,6 +164,12 @@
           return {
             ...base,
             ...parsed,
+            ownerPinHash: localOwner
+              ? (parsed.ownerPinHash !== undefined ? parsed.ownerPinHash : (base.ownerPinHash || ""))
+              : (base.ownerPinHash || ""),
+            showEditButton: localOwner
+              ? (parsed.showEditButton !== undefined ? parsed.showEditButton : Boolean(base.showEditButton))
+              : Boolean(base.showEditButton),
             customStyle: { ...(base.customStyle || {}), ...(parsed.customStyle || {}) },
             driveLibrary: { ...(base.driveLibrary || {}), ...(parsed.driveLibrary || {}) },
             showcase: { ...(base.showcase || {}), ...(parsed.showcase || {}) },
@@ -585,8 +662,39 @@
   }
 
   function canEditMode() {
-    const urlParams = new URLSearchParams(window.location.search);
-    return activeConfig.showEditButton !== false || urlParams.get("edit") === "1";
+    if (isLocalOwnerEnvironment()) return true;
+    const publicEnabled = Boolean(
+      DEFAULT_CONFIG &&
+      DEFAULT_CONFIG.showEditButton === true &&
+      activeConfig &&
+      activeConfig.showEditButton === true
+    );
+    if (publicEnabled) return true;
+    return sessionOwnerUnlocked;
+  }
+
+  function requireOwnerMode() {
+    if (canEditMode()) return true;
+    if ($("toast")) {
+      showToast("Trang đang ở chế độ Chỉ Xem: chỉ chủ trang mới có quyền Lưu, Xóa và Sửa.");
+    }
+    return false;
+  }
+
+  function restoreOwnerSession() {
+    if (isLocalOwnerEnvironment()) {
+      sessionOwnerUnlocked = true;
+      return;
+    }
+    const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
+    if (!expectedHash) return;
+    try {
+      if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(OWNER_SESSION_KEY) === expectedHash) {
+        sessionOwnerUnlocked = true;
+      }
+    } catch (_err) {
+      // Bỏ qua lỗi đọc sessionStorage
+    }
   }
 
   function hasUnsavedDiff() {
@@ -605,6 +713,7 @@
     const cfg = activeConfig;
 
     const canEdit = canEditMode();
+    $("btn-open-theme").classList.toggle("hidden", !canEdit);
     $("btn-open-editor").classList.toggle("hidden", !canEdit);
     $("btn-open-music").classList.toggle("hidden", !canEdit);
     $("btn-edit-avatar").classList.toggle("hidden", !canEdit);
@@ -1195,7 +1304,9 @@
 
   function renderDriveLibrary(lib) {
     const sec = $("drive-section");
-    if (!lib || !lib.enabled) {
+    const enabled = Boolean(lib && lib.enabled);
+    if ($("jump-drive-pill")) $("jump-drive-pill").classList.toggle("hidden", !enabled);
+    if (!enabled) {
       sec.classList.add("hidden");
       return;
     }
@@ -1410,6 +1521,7 @@
   // Hộp thoại Chọn Màu & Kiểu Dáng
   // -------------------------------------------------------------------
   function openThemeDialog() {
+    if (!requireOwnerMode()) return;
     const cs = activeConfig.customStyle || {};
     renderThemePresetButtons();
     renderAccentSwatches();
@@ -1606,6 +1718,7 @@
   // Studio Chỉnh Sửa Trực Quan
   // -------------------------------------------------------------------
   function openEditor() {
+    if (!requireOwnerMode()) return;
     const cfg = activeConfig;
     const p = cfg.profile || {};
     const qc = cfg.quickContacts || {};
@@ -1621,7 +1734,12 @@
     $("ed-bio").value = p.bio || "";
     $("ed-avatar").value = p.avatar || "";
     $("ed-theme").value = cfg.theme || "rose-taphub";
-    $("ed-show-edit").checked = cfg.showEditButton !== false;
+    $("ed-show-edit").checked = cfg.showEditButton === true;
+    $("ed-owner-pin").value = "";
+    $("ed-clear-owner-pin").checked = false;
+    $("ed-owner-pin-status").textContent = cfg.ownerPinHash
+      ? "✓ Đã cài Mật khẩu Chủ trang (chỉ nhập ô trên nếu muốn đổi mật khẩu mới)."
+      : "Chưa cài mật khẩu online — hiện chỉ bạn mở file index.html trên máy tính mới sửa được.";
 
     $("ed-phone").value = qc.phone || "";
     $("ed-zalo").value = qc.zaloPhone || "";
@@ -1866,10 +1984,20 @@
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const newPin = $("ed-owner-pin").value.trim();
+    const clearPin = $("ed-clear-owner-pin").checked;
+    let nextOwnerPinHash = String(activeConfig.ownerPinHash || "");
+    if (clearPin) {
+      nextOwnerPinHash = "";
+    } else if (newPin) {
+      nextOwnerPinHash = sha256Hex(newPin);
+    }
+
     return {
       theme: selectedTheme,
       customStyle,
       showEditButton: $("ed-show-edit").checked,
+      ownerPinHash: nextOwnerPinHash,
       profile: {
         name: $("ed-name").value.trim() || "Tên Của Bạn",
         handle: $("ed-handle").value.trim(),
@@ -1907,6 +2035,7 @@
   }
 
   function applyEditorToPreview() {
+    if (!requireOwnerMode()) return;
     activeConfig = collectEditorConfig();
     persistPreviewConfig();
     renderAll();
@@ -1930,6 +2059,7 @@
   }
 
   function downloadConfigFile() {
+    if (!requireOwnerMode()) return;
     const content = serializeConfigFile(activeConfig);
     const blob = new Blob([content], { type: "application/javascript;charset=utf-8" });
     const a = document.createElement("a");
@@ -1999,6 +2129,7 @@
   }
 
   function openMediaDialog() {
+    if (!requireOwnerMode()) return;
     const p = activeConfig.profile || {};
     const cs = activeConfig.customStyle || {};
     $("md-avatar-url").value = p.avatar || "";
@@ -2123,6 +2254,7 @@
   }
 
   function openMusicDialog() {
+    if (!requireOwnerMode()) return;
     const mu = activeConfig.music || {};
     const initialSrc = String(mu.src || "");
     $("mu-enabled").checked = initialSrc ? mu.enabled !== false : true;
@@ -2300,6 +2432,7 @@
   // Thêm / Sửa / Xóa Nhanh trực tiếp ngoài màn hình
   // -------------------------------------------------------------------
   function openQuickLinkDialog(index = -1) {
+    if (!requireOwnerMode()) return;
     editingLinkIndex = index;
     const isEdit = index >= 0 && Array.isArray(activeConfig.links) && activeConfig.links[index];
     const item = isEdit
@@ -2316,6 +2449,7 @@
   }
 
   function openQuickDriveDialog(index = -1) {
+    if (!requireOwnerMode()) return;
     editingDriveIndex = index;
     const items = (activeConfig.driveLibrary && activeConfig.driveLibrary.items) || [];
     const isEdit = index >= 0 && items[index];
@@ -2333,6 +2467,7 @@
   }
 
   function openQuickShowcaseDialog(index = -1) {
+    if (!requireOwnerMode()) return;
     editingShowcaseIndex = index;
     const items = (activeConfig.showcase && activeConfig.showcase.items) || [];
     const isEdit = index >= 0 && items[index];
@@ -2352,6 +2487,7 @@
   }
 
   function openConfirmDelete(itemLabel, onConfirm) {
+    if (!requireOwnerMode()) return;
     $("confirm-delete-message").textContent = `Bạn có chắc muốn xóa "${itemLabel}" không?`;
     pendingDeleteAction = onConfirm;
     $("confirm-delete-dialog").showModal();
@@ -2391,6 +2527,7 @@
     });
 
     function saveQuickShowcase(alsoDownloadFile) {
+      if (!requireOwnerMode()) return;
       const titleVal = $("qs-title").value.trim();
       const urlVal = $("qs-url").value.trim();
       if (!titleVal || !urlVal) {
@@ -2568,6 +2705,7 @@
     });
 
     async function saveMusicFromDialog(alsoDownloadFile) {
+      if (!requireOwnerMode()) return;
       const srcVal = $("mu-src").value.trim();
       if (localTempAudioUrl && localTempAudioName && srcVal === localTempAudioName && !idbConfirmedSaved) {
         await idbPendingWritePromise;
@@ -2627,6 +2765,7 @@
     $("btn-mu-save-download").addEventListener("click", () => saveMusicFromDialog(true));
 
     function saveQuickLink(alsoDownloadFile) {
+      if (!requireOwnerMode()) return;
       const titleVal = $("ql-title").value.trim();
       const urlVal = $("ql-url").value.trim();
       if (!titleVal || !urlVal) {
@@ -2666,6 +2805,7 @@
     $("btn-ql-save-download").addEventListener("click", () => saveQuickLink(true));
 
     function saveQuickDrive(alsoDownloadFile) {
+      if (!requireOwnerMode()) return;
       const titleVal = $("qd-title").value.trim();
       const urlVal = $("qd-url").value.trim();
       if (!titleVal || !urlVal) {
@@ -2709,6 +2849,7 @@
     $("btn-qd-save-download").addEventListener("click", () => saveQuickDrive(true));
 
     $("btn-confirm-delete").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
       const fn = pendingDeleteAction;
       pendingDeleteAction = null;
       $("confirm-delete-dialog").close();
@@ -2813,21 +2954,25 @@
     });
 
     $("btn-apply-preview").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
       applyEditorToPreview();
       $("editor-dialog").close();
     });
 
     $("btn-copy-config").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
       applyEditorToPreview();
       copyText(serializeConfigFile(activeConfig), "Đã copy toàn bộ mã profile-config.js!");
     });
 
     $("btn-download-config").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
       applyEditorToPreview();
       downloadConfigFile();
     });
 
     $("btn-reset-default").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
       localStorage.removeItem(STORAGE_KEY);
       if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
         URL.revokeObjectURL(localTempAudioUrl);
@@ -2842,15 +2987,59 @@
       showToast("Đã khôi phục về mặc định!");
     });
 
+    $("owner-auth-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const pin = $("owner-pin-input").value.trim();
+      const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
+      if (!expectedHash) {
+        $("owner-auth-dialog").close();
+        return;
+      }
+      if (sha256Hex(pin) === expectedHash) {
+        sessionOwnerUnlocked = true;
+        try {
+          if (typeof sessionStorage !== "undefined") {
+            sessionStorage.setItem(OWNER_SESSION_KEY, expectedHash);
+          }
+        } catch (_err) {
+          // Bỏ qua lỗi sessionStorage
+        }
+        $("owner-pin-input").value = "";
+        $("owner-auth-error").classList.add("hidden");
+        $("owner-auth-dialog").close();
+        renderAll();
+        showToast("Đã mở quyền Chủ trang (Lưu / Xóa / Sửa)!");
+      } else {
+        $("owner-auth-error").textContent = "Mật khẩu chưa đúng — khách xem chỉ được truy cập liên kết và mua hàng.";
+        $("owner-auth-error").classList.remove("hidden");
+      }
+    });
+
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
         e.preventDefault();
+        if (!requireOwnerMode()) return;
         openEditor();
       }
     });
   }
 
+  function promptOwnerUnlockIfRequested() {
+    if (canEditMode()) return;
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("edit") !== "1") return;
+    const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
+    if (expectedHash) {
+      $("owner-pin-input").value = "";
+      $("owner-auth-error").classList.add("hidden");
+      $("owner-auth-dialog").showModal();
+    } else {
+      showToast("Trang đang khóa Chỉ Xem công khai. Hãy mở file index.html trên máy chủ trang (hoặc cài Mật khẩu Chủ trang).");
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
+    restoreOwnerSession();
     const rawMusicSrc =
       activeConfig && activeConfig.music && typeof activeConfig.music.src === "string"
         ? activeConfig.music.src.trim()
@@ -2859,5 +3048,6 @@
     renderAll();
     bindEvents();
     restoreAudioFromIdb();
+    promptOwnerUnlockIfRequested();
   });
 })();

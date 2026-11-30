@@ -34,9 +34,11 @@ window.PROFILE_CONFIG = {
     autoplayOnInteract: false,
   },
 
-  // Hiện nút "✏️ Chỉnh sửa" trên góc trang web (tắt = false khi đăng công khai;
-  // khi cần sửa lại chỉ cần thêm ?edit=1 vào cuối đường dẫn web)
-  showEditButton: true,
+  // Chế độ Chỉ Xem công khai (showEditButton: false để khách chỉ xem và bấm link bán hàng/mạng xã hội).
+  // Chủ trang mở trực tiếp file index.html trên máy để Thêm/Sửa/Xóa/Lưu, hoặc cài ownerPinHash (SHA-256)
+  // nếu muốn tự mở khóa ?edit=1 bằng mật khẩu riêng trên web online.
+  showEditButton: false,
+  ownerPinHash: "",
 
   // Thông tin hồ sơ hiển thị đầu trang
   profile: {
