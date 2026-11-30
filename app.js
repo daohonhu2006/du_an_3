@@ -2216,7 +2216,7 @@
     const useTemp = localTempAudioUrl && localTempAudioName && val === localTempAudioName;
     const parsed = parseMusicSource(useTemp ? localTempAudioUrl : val);
     if (parsed.mode === "embed") {
-      hint.textContent = `✓ Đã nhận diện link ${parsed.provider} — bấm '✔ Lưu & Phát nhạc' là giữ cố định trên trình duyệt này!`;
+      hint.textContent = `ℹ Link ${parsed.provider} phát qua khung ${parsed.provider} nhúng (YouTube/Spotify chặn trình duyệt tách thẳng sang .MP3). Muốn dùng đĩa xoay MP3, hãy chọn file từ máy hoặc link .mp3/.mp4 trực tiếp.`;
     } else if (parsed.mode === "unsupported") {
       hint.textContent = `⚠ ${parsed.message}`;
     } else if (parsed.mode === "audio") {
@@ -2354,6 +2354,7 @@
   }
 
   async function convertCurrentSourceToMp3() {
+    if (!requireOwnerMode()) return;
     const btn = $("btn-mu-convert-mp3");
     const srcVal = $("mu-src").value.trim();
     const origText = btn.textContent;
@@ -2382,7 +2383,7 @@
           persistPreviewConfig();
           renderAll();
           $("music-dialog").close();
-          showToast(`Đã lưu cố định link ${parsed.provider} vào khung phát nhạc!`);
+          showToast(`${parsed.provider} chặn trình duyệt tách thẳng sang .MP3 — đã tự đưa vào khung phát nhạc nhúng!`);
           return;
         }
         if (parsed.mode === "unsupported") {
