@@ -47,6 +47,12 @@
     link: { label: "LINK", name: "Liên kết", cls: "doc-link" },
   };
 
+  const IDB_NAME = "du_an_3_bio_db";
+  const IDB_STORE = "media";
+  const IDB_AUDIO_KEY = "bg_music";
+  const IDB_SRC_PREFIX = "__idb__:";
+  const MAX_EMBED_AUDIO_BYTES = 4 * 1024 * 1024;
+
   const DEFAULT_CONFIG = cloneData(window.PROFILE_CONFIG || {});
   let activeConfig = loadInitialConfig();
   let draftLinks = [];
@@ -64,6 +70,12 @@
   let currentAudioKey = "";
   let autoplayHookAttached = false;
   let toastTimer = null;
+  let idbAudioName = "";
+  let idbAudioBlob = null;
+  let idbAudioDataUrl = "";
+  let idbConfirmedSaved = false;
+  let idbPendingWritePromise = Promise.resolve(false);
+  let idbPendingRestore = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -123,11 +135,227 @@
     return base;
   }
 
-  function persistPreviewConfig() {
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error || new Error("Không đọc được file âm thanh."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function dataUrlToBlob(dataUrl) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(activeConfig));
+      const commaIdx = String(dataUrl || "").indexOf(",");
+      if (commaIdx < 0) return null;
+      const header = dataUrl.slice(0, commaIdx);
+      const mimeMatch = header.match(/data:([^;]+)/i);
+      const mimeType = (mimeMatch && mimeMatch[1]) || "audio/mpeg";
+      const binary = atob(dataUrl.slice(commaIdx + 1));
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i += 1) bytes[i] = binary.charCodeAt(i);
+      return new Blob([bytes], { type: mimeType });
     } catch (_err) {
-      // Bỏ qua nếu vượt dung lượng localStorage
+      return null;
+    }
+  }
+
+  function openMediaDb() {
+    return new Promise((resolve) => {
+      if (typeof indexedDB === "undefined") {
+        resolve(null);
+        return;
+      }
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE, { keyPath: "key" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_err) {
+        resolve(null);
+      }
+    });
+  }
+
+  function saveAudioBlobToIdb(blob, name, dataUrlOpt = "") {
+    if (!blob) return Promise.resolve(false);
+    idbAudioBlob = blob;
+    idbAudioName = name || "nhac_nen.mp3";
+    idbAudioDataUrl = dataUrlOpt || "";
+    idbConfirmedSaved = false;
+
+    const job = openMediaDb().then((db) => {
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).put({
+            key: IDB_AUDIO_KEY,
+            name: idbAudioName,
+            blob,
+            mimeType: blob.type || "audio/mpeg",
+            updatedAt: Date.now(),
+          });
+          tx.oncomplete = () => {
+            idbConfirmedSaved = true;
+            resolve(true);
+          };
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_err) {
+          resolve(false);
+        }
+      });
+    });
+
+    idbPendingWritePromise = job;
+    return job;
+  }
+
+  function loadAudioRecordFromIdb() {
+    return openMediaDb().then((db) => {
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).get(IDB_AUDIO_KEY);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (_err) {
+          resolve(null);
+        }
+      });
+    });
+  }
+
+  function clearAudioBlobFromIdb() {
+    idbAudioName = "";
+    idbAudioBlob = null;
+    idbAudioDataUrl = "";
+    idbConfirmedSaved = false;
+    const job = openMediaDb().then((db) => {
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).delete(IDB_AUDIO_KEY);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (_err) {
+          resolve(false);
+        }
+      });
+    });
+    idbPendingWritePromise = Promise.resolve(false);
+    return job;
+  }
+
+  function persistPreviewConfig() {
+    const storageCopy = cloneData(activeConfig);
+    const mu = storageCopy && storageCopy.music;
+    if (mu && typeof mu.src === "string" && mu.src) {
+      const matchesIdbTemp = localTempAudioUrl && localTempAudioName && mu.src === localTempAudioName;
+      const matchesIdbData = idbAudioDataUrl && mu.src === idbAudioDataUrl;
+      if ((idbConfirmedSaved || idbAudioBlob) && idbAudioName && (matchesIdbTemp || matchesIdbData)) {
+        mu.src = IDB_SRC_PREFIX + idbAudioName;
+      }
+    }
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy));
+    } catch (_err) {
+      if (mu && typeof mu.src === "string" && mu.src.startsWith("data:")) {
+        const blob = idbAudioBlob || dataUrlToBlob(mu.src);
+        const fallbackName =
+          idbAudioName ||
+          localTempAudioName ||
+          `${(mu.title || "nhac_nen").replace(/[^\w.-]+/g, "_") || "nhac_nen"}.mp3`;
+        if (blob) {
+          saveAudioBlobToIdb(blob, fallbackName, mu.src);
+          mu.src = IDB_SRC_PREFIX + fallbackName;
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy));
+            return;
+          } catch (_err2) {
+            // Tiếp tục xuống thông báo bên dưới
+          }
+        }
+      }
+      if ($("toast")) {
+        showToast("⚠ Bộ nhớ trình duyệt bị đầy do ảnh quá nặng — hãy dùng ảnh nhẹ hơn hoặc bấm '💾 Tải profile-config.js'.");
+      }
+    }
+  }
+
+  async function restoreAudioFromIdb() {
+    const mu = activeConfig && activeConfig.music;
+    const rawSrc = mu && typeof mu.src === "string" ? mu.src.trim() : "";
+    const isIdbMarker = rawSrc.startsWith(IDB_SRC_PREFIX);
+    const needsIdb =
+      isIdbMarker ||
+      (mu && mu.enabled && rawSrc && !/^(https?:|data:|blob:)/i.test(rawSrc));
+
+    if (!needsIdb) {
+      idbPendingRestore = false;
+      return;
+    }
+
+    const record = await loadAudioRecordFromIdb();
+    idbPendingRestore = false;
+
+    if (!record || !record.blob) {
+      if (isIdbMarker) {
+        activeConfig.music.src = "";
+        activeConfig.music.enabled = false;
+        renderMusicSection(activeConfig.music || {});
+      }
+      return;
+    }
+
+    const expectedName = isIdbMarker ? rawSrc.slice(IDB_SRC_PREFIX.length) : rawSrc;
+    if (!isIdbMarker && record.name && expectedName && record.name !== expectedName) {
+      return;
+    }
+
+    const restoredName = record.name || expectedName || "nhac_da_luu.mp3";
+    if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+      URL.revokeObjectURL(localTempAudioUrl);
+    }
+    localTempAudioUrl = URL.createObjectURL(record.blob);
+    localTempAudioName = restoredName;
+    idbAudioName = restoredName;
+    idbAudioBlob = record.blob;
+    idbConfirmedSaved = true;
+
+    try {
+      lastPickedMediaFile = new File([record.blob], restoredName, { type: record.blob.type || "audio/mpeg" });
+    } catch (_err) {
+      lastPickedMediaFile = record.blob;
+    }
+
+    if (record.blob.size <= MAX_EMBED_AUDIO_BYTES) {
+      try {
+        const dataUrl = await blobToDataUrl(record.blob);
+        idbAudioDataUrl = dataUrl;
+        activeConfig.music.src = dataUrl;
+      } catch (_err) {
+        activeConfig.music.src = restoredName;
+      }
+    } else {
+      activeConfig.music.src = restoredName;
+    }
+
+    renderMusicSection(activeConfig.music || {});
+    if ($("music-dialog") && $("music-dialog").open) {
+      $("mu-src").value = activeConfig.music.src;
+      setDialogMusicPreview(localTempAudioUrl);
+      updateMusicSourceHint();
     }
   }
 
@@ -618,15 +846,20 @@
   // -------------------------------------------------------------------
   function sanitizeAudioSrc(raw) {
     const val = String(raw || "").trim();
-    if (!val) return "";
+    if (!val || val.startsWith(IDB_SRC_PREFIX)) return "";
     if (/^(https?:|data:audio\/|data:video\/mp4|blob:)/i.test(val)) return val;
-    if (/^[a-z0-9._/-]+\.(mp3|wav|m4a|ogg|aac|mp4)$/i.test(val)) return val;
+    if (!val.includes("..") && !/^[a-z]+:/i.test(val) && /^[^<>:"\\|?*?#]+\.(mp3|wav|m4a|ogg|aac|mp4)$/i.test(val)) {
+      return val;
+    }
     return "";
   }
 
   function parseMusicSource(rawSrc) {
     const src = String(rawSrc || "").trim();
     if (!src) return { mode: "none" };
+    if (src.startsWith(IDB_SRC_PREFIX)) {
+      return { mode: "none", pendingIdb: true };
+    }
 
     // YouTube
     const ytMatch = src.match(
@@ -727,7 +960,10 @@
       floatDisc.classList.remove("is-playing");
       $("music-embed-frame-wrap").replaceChildren();
 
-      if (canEdit) {
+      if (parsed.pendingIdb) {
+        sec.classList.add("hidden");
+        emptyBtn.classList.add("hidden");
+      } else if (canEdit) {
         sec.classList.remove("hidden");
         emptyBtn.classList.remove("hidden");
       } else {
@@ -1678,13 +1914,17 @@
   }
 
   function serializeConfigFile(cfg) {
+    const cleanCfg = cloneData(cfg);
+    if (cleanCfg && cleanCfg.music && typeof cleanCfg.music.src === "string" && cleanCfg.music.src.startsWith(IDB_SRC_PREFIX)) {
+      cleanCfg.music.src = cleanCfg.music.src.slice(IDB_SRC_PREFIX.length);
+    }
     return (
       "/**\n" +
       " * CẤU HÌNH TRANG BIO LINK CÁ NHÂN & KHO TÀI LIỆU DRIVE (DỰ ÁN 3)\n" +
       " * Chép đè file này vào thư mục DU_AN_3 rồi đẩy lên GitHub Pages.\n" +
       " */\n" +
       "window.PROFILE_CONFIG = " +
-      JSON.stringify(cfg, null, 2) +
+      JSON.stringify(cleanCfg, null, 2) +
       ";\n"
     );
   }
@@ -1697,7 +1937,12 @@
     a.download = "profile-config.js";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    showToast("Đã tải file profile-config.js mới!");
+    const mu = activeConfig && activeConfig.music;
+    if (mu && mu.enabled && localTempAudioName && mu.src === localTempAudioName) {
+      showToast(`Đã tải profile-config.js! Nhớ chép thêm file "${localTempAudioName}" vào thư mục DU_AN_3 khi đẩy GitHub.`);
+    } else {
+      showToast("Đã tải file profile-config.js mới!");
+    }
   }
 
   function resizeImageToDataUrl(file, maxSize, cropSquare, quality, callback) {
@@ -1855,24 +2100,22 @@
     const val = $("mu-src").value.trim();
     const hint = $("mu-source-hint");
     if (!val) {
-      hint.textContent = "Dán link .mp4/.mp3 trực tiếp rồi bấm '🔄 Chuyển MP3 & Phát luôn', hoặc dán link YouTube / Spotify / SoundCloud rồi bấm '✔ Đưa vào phát nhạc'.";
+      hint.textContent = "Dán link .mp4/.mp3 trực tiếp rồi bấm '🔄 Chuyển MP3 & Phát luôn', hoặc dán link YouTube / Spotify / SoundCloud rồi bấm '✔ Lưu & Phát nhạc'.";
       return;
     }
     const useTemp = localTempAudioUrl && localTempAudioName && val === localTempAudioName;
     const parsed = parseMusicSource(useTemp ? localTempAudioUrl : val);
     if (parsed.mode === "embed") {
-      hint.textContent = `✓ Đã nhận diện link ${parsed.provider} — bấm '✔ Đưa vào phát nhạc' là phát ngay trên trang Bio!`;
+      hint.textContent = `✓ Đã nhận diện link ${parsed.provider} — bấm '✔ Lưu & Phát nhạc' là giữ cố định trên trình duyệt này!`;
     } else if (parsed.mode === "unsupported") {
       hint.textContent = `⚠ ${parsed.message}`;
     } else if (parsed.mode === "audio") {
-      if (val.startsWith("data:")) {
-        hint.textContent = "✓ File MP3 đã sẵn sàng phát trên trang Bio!";
-      } else if (useTemp) {
-        hint.textContent = `✓ Đã nạp "${val}" sẵn sàng phát trên trình duyệt.`;
+      if (val.startsWith("data:") || useTemp) {
+        hint.textContent = "✓ Bài hát được lưu cố định trên trình duyệt máy bạn. Muốn người xem khác mở link cũng nghe được, hãy bấm '💾 Lưu & Tải config' để đẩy lên GitHub.";
       } else if (/\.mp4(\?|$)/i.test(val)) {
-        hint.textContent = "ℹ Link MP4 trực tiếp — bấm '🔄 Chuyển MP3 & Phát luôn' để đổi sang MP3 và đưa vào máy phát ngay!";
+        hint.textContent = "ℹ Link MP4 trực tiếp — bấm '🔄 Chuyển MP3 & Phát luôn' để đổi sang MP3 và lưu phát ngay!";
       } else {
-        hint.textContent = "✓ Nguồn âm thanh trực tiếp — sẵn sàng phát trên Bio.";
+        hint.textContent = "✓ Nguồn âm thanh trực tiếp — sẵn sàng lưu cố định và phát trên Bio.";
       }
     } else {
       hint.textContent = "⚠ Đường dẫn chưa hợp lệ — hãy dán link https://... hoặc tên file (.mp3/.mp4/.wav/.m4a).";
@@ -1881,16 +2124,17 @@
 
   function openMusicDialog() {
     const mu = activeConfig.music || {};
-    $("mu-enabled").checked = mu.enabled !== false;
+    const initialSrc = String(mu.src || "");
+    $("mu-enabled").checked = initialSrc ? mu.enabled !== false : true;
     $("mu-title").value = mu.title || "";
     $("mu-artist").value = mu.artist || "";
-    $("mu-src").value = mu.src || "";
+    $("mu-src").value = initialSrc.startsWith(IDB_SRC_PREFIX) ? initialSrc.slice(IDB_SRC_PREFIX.length) : initialSrc;
     $("mu-loop").checked = mu.loop !== false;
     $("mu-autoplay").checked = Boolean(mu.autoplayOnInteract);
 
-    const previewUrl = localTempAudioUrl && localTempAudioName && mu.src === localTempAudioName
+    const previewUrl = localTempAudioUrl && localTempAudioName && ($("mu-src").value === localTempAudioName || initialSrc.startsWith(IDB_SRC_PREFIX))
       ? localTempAudioUrl
-      : sanitizeAudioSrc(mu.src);
+      : sanitizeAudioSrc($("mu-src").value);
     const parsed = parseMusicSource(previewUrl);
     if (parsed.mode === "audio") {
       setDialogMusicPreview(parsed.audioUrl);
@@ -1901,7 +2145,7 @@
     $("music-dialog").showModal();
   }
 
-  function pushConvertedMp3IntoPlayer(mp3Url, srcValueToSave) {
+  function pushConvertedMp3IntoPlayer(srcValueToSave) {
     activeConfig.music = {
       enabled: true,
       title: $("mu-title").value.trim() || "Nhạc nền MP3",
@@ -1919,79 +2163,82 @@
       audioEl.currentTime = 0;
       audioEl.play().catch(() => {});
     }
-    showToast("Đã chuyển sang MP3 và đưa vào phát nhạc trên trang!");
+    showToast("Đã chuyển sang MP3 và lưu cố định vào máy phát nhạc!");
   }
 
-  function applyMp3BlobToMusicDialog(mp3Blob, mp3Name) {
-    if (previewMp3BlobUrl) URL.revokeObjectURL(previewMp3BlobUrl);
-    previewMp3BlobUrl = URL.createObjectURL(mp3Blob);
-
-    if (localTempAudioUrl) {
+  async function applyMp3BlobToMusicDialog(mp3Blob, mp3Name) {
+    const newBlobUrl = URL.createObjectURL(mp3Blob);
+    if (previewMp3BlobUrl && previewMp3BlobUrl !== localTempAudioUrl) {
+      URL.revokeObjectURL(previewMp3BlobUrl);
+    }
+    if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
       URL.revokeObjectURL(localTempAudioUrl);
-      localTempAudioUrl = null;
-      localTempAudioName = "";
+    }
+    previewMp3BlobUrl = newBlobUrl;
+    localTempAudioUrl = newBlobUrl;
+    localTempAudioName = mp3Name;
+
+    let srcValueToSave = mp3Name;
+    let dataUrlOpt = "";
+    if (mp3Blob.size <= MAX_EMBED_AUDIO_BYTES) {
+      try {
+        dataUrlOpt = await blobToDataUrl(mp3Blob);
+        srcValueToSave = dataUrlOpt;
+      } catch (_err) {
+        srcValueToSave = mp3Name;
+      }
     }
 
-    const maxEmbedBytes = 2.5 * 1024 * 1024;
-    if (mp3Blob.size <= maxEmbedBytes) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = String(reader.result);
-        $("mu-src").value = dataUrl;
-        setDialogMusicPreview(dataUrl);
-        updateMusicSourceHint();
-        pushConvertedMp3IntoPlayer(dataUrl, dataUrl);
-      };
-      reader.readAsDataURL(mp3Blob);
-    } else {
-      localTempAudioUrl = previewMp3BlobUrl;
-      localTempAudioName = mp3Name;
-      $("mu-src").value = mp3Name;
-      setDialogMusicPreview(previewMp3BlobUrl);
-      updateMusicSourceHint();
-      pushConvertedMp3IntoPlayer(previewMp3BlobUrl, mp3Name);
-    }
+    await saveAudioBlobToIdb(mp3Blob, mp3Name, dataUrlOpt);
+    $("mu-src").value = srcValueToSave;
+    setDialogMusicPreview(dataUrlOpt || newBlobUrl);
+    updateMusicSourceHint();
+    pushConvertedMp3IntoPlayer(srcValueToSave);
   }
 
-  function handleMusicFileSelect(file) {
+  async function handleMusicFileSelect(file) {
     if (!file) return;
     lastPickedMediaFile = file;
     const baseName = file.name.replace(/\.[^.]+$/, "");
-    if (!$("mu-title").value.trim()) {
+    const curTitle = $("mu-title").value.trim();
+    if (!curTitle || (curTitle === "Bài hát yêu thích" && !$("mu-src").value.trim())) {
       $("mu-title").value = baseName;
     }
     $("mu-enabled").checked = true;
 
+    const newBlobUrl = URL.createObjectURL(file);
     if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
       URL.revokeObjectURL(localTempAudioUrl);
     }
-    localTempAudioUrl = null;
-    localTempAudioName = "";
+    localTempAudioUrl = newBlobUrl;
+    localTempAudioName = file.name;
 
     const isMp4OrVideo = /\.(mp4|webm|mov|m4a|wav)$/i.test(file.name) || (file.type || "").startsWith("video/");
-    const maxEmbedBytes = 2.5 * 1024 * 1024;
+    $("mu-src").value = file.name;
+    setDialogMusicPreview(localTempAudioUrl);
+    updateMusicSourceHint();
 
-    if (!isMp4OrVideo && file.size <= maxEmbedBytes) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = String(reader.result);
-        $("mu-src").value = dataUrl;
-        setDialogMusicPreview(dataUrl);
-        updateMusicSourceHint();
+    if (!isMp4OrVideo && file.size <= MAX_EMBED_AUDIO_BYTES) {
+      try {
+        const dataUrl = await blobToDataUrl(file);
+        await saveAudioBlobToIdb(file, file.name, dataUrl);
+        if (localTempAudioName === file.name) {
+          $("mu-src").value = dataUrl;
+          setDialogMusicPreview(dataUrl);
+          updateMusicSourceHint();
+        }
         showToast(`Đã nạp file "${file.name}"!`);
-      };
-      reader.readAsDataURL(file);
-    } else {
-      localTempAudioUrl = URL.createObjectURL(file);
-      localTempAudioName = file.name;
-      $("mu-src").value = file.name;
-      setDialogMusicPreview(localTempAudioUrl);
-      updateMusicSourceHint();
-      if (isMp4OrVideo) {
-        showToast(`Đã nạp "${file.name}". Bấm '🔄 Chuyển MP3 & Phát luôn' để đổi sang MP3 và phát ngay!`);
-      } else {
-        showToast(`Đang phát thử "${file.name}" (${(file.size / 1048576).toFixed(1)} MB).`);
+        return;
+      } catch (_err) {
+        // Tiếp tục lưu dưới dạng Blob trong IndexedDB
       }
+    }
+
+    await saveAudioBlobToIdb(file, file.name, "");
+    if (isMp4OrVideo) {
+      showToast(`Đã nạp "${file.name}". Bấm '🔄 Chuyển MP3 & Phát luôn' để đổi sang MP3 và lưu phát ngay!`);
+    } else {
+      showToast(`Đã nạp "${file.name}" (${(file.size / 1048576).toFixed(1)} MB) — bấm '✔ Lưu & Phát nhạc' để lưu lại.`);
     }
   }
 
@@ -2008,11 +2255,11 @@
 
       if (lastPickedMediaFile && (!srcVal || srcVal === localTempAudioName || srcVal === lastPickedMediaFile.name)) {
         ab = await lastPickedMediaFile.arrayBuffer();
-        outBaseName = lastPickedMediaFile.name.replace(/\.[^.]+$/, "") || outBaseName;
+        outBaseName = (lastPickedMediaFile.name || outBaseName).replace(/\.[^.]+$/, "") || outBaseName;
       } else if (/^https?:\/\//i.test(srcVal)) {
         const parsed = parseMusicSource(srcVal);
         if (parsed.mode === "embed") {
-          // Với link YouTube / Spotify / SoundCloud, đưa thẳng vào phát nhúng luôn
+          clearAudioBlobFromIdb();
           activeConfig.music = {
             enabled: true,
             title: $("mu-title").value.trim() || `Nhạc ${parsed.provider}`,
@@ -2024,7 +2271,7 @@
           persistPreviewConfig();
           renderAll();
           $("music-dialog").close();
-          showToast(`Đã đưa link ${parsed.provider} thẳng vào khung phát nhạc!`);
+          showToast(`Đã lưu cố định link ${parsed.provider} vào khung phát nhạc!`);
           return;
         }
         if (parsed.mode === "unsupported") {
@@ -2040,7 +2287,7 @@
       }
 
       const mp3Blob = await convertArrayBufferToMp3Blob(ab);
-      applyMp3BlobToMusicDialog(mp3Blob, `${outBaseName}.mp3`);
+      await applyMp3BlobToMusicDialog(mp3Blob, `${outBaseName}.mp3`);
     } catch (err) {
       showToast(err && err.message ? err.message : "Link này chặn CORS từ trình duyệt — hãy thử link .mp4 trực tiếp hoặc chọn file từ máy.");
     } finally {
@@ -2295,27 +2542,36 @@
     previewAudioEl.addEventListener("play", () => $("mu-preview-box").classList.add("is-playing"));
     previewAudioEl.addEventListener("pause", () => $("mu-preview-box").classList.remove("is-playing"));
     previewAudioEl.addEventListener("ended", () => $("mu-preview-box").classList.remove("is-playing"));
+    let prevMuSrcEmpty = false;
     $("mu-src").addEventListener("input", () => {
-      if (localTempAudioName && $("mu-src").value.trim() !== localTempAudioName) {
+      const val = $("mu-src").value.trim();
+      if (localTempAudioName && val !== localTempAudioName) {
         localTempAudioName = "";
+      }
+      if (!val) {
+        setDialogMusicPreview("");
+        prevMuSrcEmpty = true;
+      } else if (prevMuSrcEmpty || /^(https?:|data:audio\/|data:video\/mp4)/i.test(val)) {
+        $("mu-enabled").checked = true;
+        prevMuSrcEmpty = false;
       }
       updateMusicSourceHint();
     });
     $("btn-mu-clear").addEventListener("click", () => {
       $("mu-src").value = "";
       $("mu-enabled").checked = false;
+      prevMuSrcEmpty = true;
       lastPickedMediaFile = null;
       localTempAudioName = "";
-      if (localTempAudioUrl) {
-        URL.revokeObjectURL(localTempAudioUrl);
-        localTempAudioUrl = null;
-      }
       setDialogMusicPreview("");
       updateMusicSourceHint();
     });
 
-    function saveMusicFromDialog(alsoDownloadFile) {
+    async function saveMusicFromDialog(alsoDownloadFile) {
       const srcVal = $("mu-src").value.trim();
+      if (localTempAudioUrl && localTempAudioName && srcVal === localTempAudioName && !idbConfirmedSaved) {
+        await idbPendingWritePromise;
+      }
       const parsed = parseMusicSource(
         localTempAudioUrl && localTempAudioName && srcVal === localTempAudioName ? localTempAudioUrl : srcVal
       );
@@ -2323,8 +2579,24 @@
         showToast(parsed.message);
         return;
       }
+      const nextEnabled = $("mu-enabled").checked && Boolean(srcVal);
+      if (!nextEnabled || !srcVal || /^https?:\/\//i.test(srcVal)) {
+        if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+          URL.revokeObjectURL(localTempAudioUrl);
+        }
+        localTempAudioUrl = null;
+        localTempAudioName = "";
+        clearAudioBlobFromIdb();
+      } else if (srcVal.startsWith("data:") && srcVal !== idbAudioDataUrl) {
+        const blob = dataUrlToBlob(srcVal);
+        if (blob) {
+          const cleanName = (($("mu-title").value.trim() || "nhac_nen").replace(/[^\w.-]+/g, "_") || "nhac_nen") + ".mp3";
+          saveAudioBlobToIdb(blob, cleanName, srcVal);
+        }
+      }
+
       activeConfig.music = {
-        enabled: $("mu-enabled").checked && Boolean(srcVal),
+        enabled: nextEnabled,
         title: $("mu-title").value.trim() || "Bài hát yêu thích",
         artist: $("mu-artist").value.trim(),
         src: srcVal,
@@ -2344,7 +2616,7 @@
             audioEl.play().catch(() => {});
           }
         }
-        showToast(activeConfig.music.enabled ? "Đã đưa bài hát vào trình phát trên Bio!" : "Đã tắt nhạc nền!");
+        showToast(activeConfig.music.enabled ? "Đã lưu bài hát cố định trên trình duyệt & đưa vào phát nhạc!" : "Đã tắt nhạc nền!");
       }
     }
 
@@ -2557,6 +2829,13 @@
 
     $("btn-reset-default").addEventListener("click", () => {
       localStorage.removeItem(STORAGE_KEY);
+      if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+        URL.revokeObjectURL(localTempAudioUrl);
+      }
+      localTempAudioUrl = null;
+      localTempAudioName = "";
+      lastPickedMediaFile = null;
+      clearAudioBlobFromIdb();
       activeConfig = cloneData(DEFAULT_CONFIG);
       renderAll();
       openEditor();
@@ -2572,7 +2851,13 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    const rawMusicSrc =
+      activeConfig && activeConfig.music && typeof activeConfig.music.src === "string"
+        ? activeConfig.music.src.trim()
+        : "";
+    idbPendingRestore = rawMusicSrc.startsWith(IDB_SRC_PREFIX);
     renderAll();
     bindEvents();
+    restoreAudioFromIdb();
   });
 })();
