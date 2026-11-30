@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="rose-taphub" data-radius="rounded" data-surface="solid" data-font="sans">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trang Thông Tin Cá Nhân — Bio Link &amp; Kho Tài Liệu</title>
+  <meta name="description" content="Trang tổng hợp thông tin cá nhân, liên kết TikTok, Facebook, Zalo và kho tài liệu học tập Google Drive.">
+
+  <!-- Thẻ Open Graph để khi dán link lên Zalo / Facebook hiện khung xem trước đẹp -->
+  <meta property="og:type" content="profile">
+  <meta property="og:title" content="Trang Thông Tin Cá Nhân — Bio Link &amp; Kho Tài Liệu">
+  <meta property="og:description" content="Kết nối TikTok, Facebook, Zalo và truy cập nhanh kho tài liệu học tập Google Drive.">
+
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23e63b7a'/><stop offset='1' stop-color='%23ff758f'/></linearGradient></defs><rect width='64' height='64' rx='18' fill='url(%23g)'/><text x='32' y='42' font-family='Arial' font-size='28' font-weight='bold' text-anchor='middle' fill='%23fff'>B</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+</head>
+<body>
+  <div id="page-bg-photo" class="page-bg-photo hidden" aria-hidden="true">
+    <div id="page-bg-overlay" class="page-bg-overlay"></div>
+  </div>
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+  </div>
+
+  <!-- Thanh công cụ trên cùng -->
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <button type="button" id="btn-share-top" class="pill-btn" aria-label="Chia sẻ link hoặc mã QR">
+        <span class="pill-icon" aria-hidden="true">🔗</span>
+        <span>Chia sẻ</span>
+      </button>
+
+      <div class="top-bar-actions">
+        <button type="button" id="btn-open-theme" class="pill-btn" title="Chỉnh màu &amp; ảnh nền" aria-label="Chỉnh màu và ảnh nền">
+          🎨 Màu &amp; Nền
+        </button>
+        <button type="button" id="btn-open-music" class="pill-btn hidden" title="Chèn bài hát MP3 hoặc link nhạc" aria-label="Cài đặt bài hát nền">
+          🎵 Nhạc
+        </button>
+        <button type="button" id="btn-save-top" class="pill-btn hidden" title="Tải profile-config.js sau khi chỉnh sửa" aria-label="Tải file cấu hình mới">
+          💾 Lưu<span id="unsaved-dot" class="unsaved-dot hidden" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="btn-open-editor" class="pill-btn accent-pill" aria-label="Chỉnh sửa thông tin Bio">
+          ✏️ Sửa
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="bio-shell">
+    <article class="bio-card" aria-label="Hồ sơ cá nhân">
+      <!-- Phần đầu: Avatar + Tên + Tiểu sử -->
+      <section class="profile-hero">
+        <div class="avatar-ring">
+          <img id="profile-avatar-img" class="avatar-img hidden" alt="Ảnh đại diện">
+          <div id="profile-avatar-fallback" class="avatar-fallback" aria-hidden="true">?</div>
+          <span class="online-dot" title="Đang hoạt động" aria-hidden="true"></span>
+          <button type="button" id="btn-edit-avatar" class="avatar-edit-btn hidden" title="Chèn / đổi ảnh đại diện &amp; ảnh nền" aria-label="Đổi ảnh đại diện và ảnh nền">
+            📷
+          </button>
+        </div>
+
+        <div class="name-verified-row">
+          <h1 id="profile-name" class="profile-name">Tên Của Bạn</h1>
+          <span id="profile-verified" class="verified-badge hidden" title="Đã xác minh" aria-label="Đã xác minh">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </span>
+        </div>
+        <p id="profile-handle" class="profile-handle">@username</p>
+
+        <div class="meta-pills">
+          <span id="profile-badge" class="badge-pill"></span>
+          <span id="profile-location" class="location-pill"></span>
+        </div>
+
+        <p id="profile-bio" class="profile-bio"></p>
+
+        <div id="profile-categories" class="cat-pills hidden"></div>
+
+        <!-- Hàng icon tròn mạng xã hội giống TAPhub -->
+        <nav id="social-icon-row" class="social-icon-row hidden" aria-label="Biểu tượng mạng xã hội nhanh"></nav>
+      </section>
+
+      <!-- Thanh dính khi cuộn (Mini Header + Nhảy nhanh mục) -->
+      <div id="sticky-bio-bar" class="sticky-bio-bar">
+        <div class="sticky-mini-user">
+          <img id="sticky-avatar-img" class="sticky-ava hidden" alt="">
+          <span id="sticky-avatar-fallback" class="sticky-ava sticky-ava-fb" aria-hidden="true">?</span>
+          <div class="sticky-name-wrap">
+            <strong id="sticky-name">Tên Của Bạn</strong>
+            <span id="sticky-handle">@username</span>
+          </div>
+        </div>
+        <div class="sticky-jump-pills" role="navigation" aria-label="Điều hướng nhanh">
+          <a href="#links-section" class="jump-pill active">Liên kết</a>
+          <a href="#drive-section" id="jump-drive-pill" class="jump-pill">Kho Drive</a>
+          <a href="#showcase-section" id="jump-showcase-pill" class="jump-pill hidden">Gợi ý</a>
+        </div>
+      </div>
+
+      <!-- Hàng nút liên hệ nhanh -->
+      <nav id="quick-actions" class="quick-actions" aria-label="Liên hệ nhanh"></nav>
+
+      <!-- Trình phát bài hát nền (MP3 / Link nhạc) -->
+      <section id="music-section" class="music-section hidden" aria-label="Nhạc nền trang Bio">
+        <div id="music-player-card" class="music-card hidden">
+          <div class="vinyl-wrap" aria-hidden="true">
+            <div class="music-disc" id="music-disc">
+              <img id="music-disc-cover" class="music-disc-cover hidden" alt="">
+              <span class="music-disc-icon" id="music-disc-icon">🎵</span>
+              <span class="music-disc-hole"></span>
+            </div>
+            <span class="vinyl-arm"></span>
+          </div>
+          <div class="music-meta">
+            <div class="music-title-row">
+              <strong id="music-title-display" class="music-title">Bài hát</strong>
+              <span id="music-artist-display" class="music-artist"></span>
+              <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="music-controls-row">
+              <button type="button" id="btn-music-play" class="music-play-btn" aria-label="Phát hoặc tạm dừng nhạc">
+                ▶
+              </button>
+              <button type="button" id="btn-music-replay" class="music-icon-btn" title="Nghe lại từ đầu" aria-label="Nghe lại từ đầu">
+                🔁
+              </button>
+              <input type="range" id="music-seek" class="music-seek" min="0" max="100" value="0" aria-label="Tua thời gian bài hát">
+              <span id="music-time-display" class="music-time">00:00</span>
+              <a id="btn-music-download" class="music-icon-btn hidden" download="nhac_nen.mp3" title="Tải file MP3" aria-label="Tải file MP3">
+                ⬇
+              </a>
+              <button type="button" id="btn-music-edit-inline" class="music-icon-btn hidden" title="Đổi bài hát" aria-label="Đổi bài hát">
+                ✏️
+              </button>
+            </div>
+          </div>
+          <audio id="bio-audio-el" preload="metadata"></audio>
+        </div>
+
+        <div id="music-embed-card" class="music-embed-card hidden">
+          <div class="music-embed-header">
+            <div class="music-embed-title-wrap">
+              <span class="mini-spinning-disc" aria-hidden="true"></span>
+              <span id="music-embed-title" class="music-embed-title">Nhạc nền</span>
+            </div>
+            <button type="button" id="btn-music-edit-embed" class="mini-pill-btn hidden">✏️ Đổi nhạc</button>
+          </div>
+          <div id="music-embed-frame-wrap" class="music-embed-frame-wrap"></div>
+        </div>
+
+        <button type="button" id="btn-music-empty-add" class="music-empty-bar hidden">
+          <span>🎵 Chưa có bài hát nền — bấm để chèn MP3 hoặc link nhạc (YouTube / Spotify / SoundCloud)</span>
+        </button>
+      </section>
+
+      <!-- Danh sách liên kết mạng xã hội -->
+      <section id="links-section" class="links-section" aria-label="Các liên kết mạng xã hội">
+        <div class="section-header-row">
+          <h2 class="section-label">KẾT NỐI VỚI MÌNH</h2>
+          <button type="button" id="btn-quick-add-link" class="section-add-btn" aria-label="Thêm liên kết mới">
+            ➕ Thêm link
+          </button>
+        </div>
+        <div id="links-list" class="links-list"></div>
+      </section>
+
+      <!-- Kết nối Thư viện Google Drive / Tài liệu học tập -->
+      <section id="drive-section" class="drive-section" aria-label="Thư viện tài liệu Google Drive">
+        <div class="drive-header-row">
+          <div class="drive-title-wrap">
+            <h2 id="drive-section-title" class="section-label">KHO TÀI LIỆU HỌC TẬP</h2>
+            <span class="drive-pill-tag">Google Drive</span>
+          </div>
+          <button type="button" id="btn-quick-add-drive" class="section-add-btn" aria-label="Thêm tài liệu Drive mới">
+            ➕ Thêm tài liệu
+          </button>
+        </div>
+
+        <div class="drive-hero-card">
+          <div class="drive-hero-top">
+            <span class="drive-logo-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="24" height="24">
+                <path fill="#0066da" d="M8.5 3.5L2 14.5l3.2 5.5 6.5-11z"/>
+                <path fill="#00ac47" d="M15.5 3.5h-7l6.5 11h7z"/>
+                <path fill="#ffba00" d="M22 14.5H9l-3.2 5.5H19z"/>
+              </svg>
+            </span>
+            <div class="drive-hero-info">
+              <p id="drive-desc" class="drive-desc"></p>
+            </div>
+          </div>
+
+          <div class="drive-hero-actions">
+            <a id="drive-main-btn" class="primary-btn drive-main-btn" href="#" target="_blank" rel="noopener noreferrer">
+              📂 Mở Toàn Bộ Kho Drive
+            </a>
+            <button type="button" id="btn-copy-drive-main" class="secondary-btn drive-copy-main" title="Copy link kho Drive" aria-label="Copy link kho Drive">
+              📋 Copy link
+            </button>
+          </div>
+        </div>
+
+        <!-- Thanh tìm kiếm & lọc tài liệu (tự hiện khi có từ 2 tài liệu trở lên) -->
+        <div id="drive-filter-bar" class="drive-filter-bar hidden">
+          <input type="search" id="drive-search-input" class="drive-search-input" placeholder="Tìm nhanh tên môn học, đề cương..." aria-label="Tìm tài liệu học tập">
+          <div id="drive-type-chips" class="drive-type-chips" role="group" aria-label="Lọc theo loại tài liệu"></div>
+        </div>
+
+        <div id="drive-items-list" class="drive-items-list"></div>
+      </section>
+
+      <!-- Lưới sản phẩm / gợi ý nổi bật 2 cột kiểu TAPhub -->
+      <section id="showcase-section" class="showcase-section hidden" aria-label="Sản phẩm và gợi ý nổi bật">
+        <div class="section-header-row">
+          <h2 id="showcase-title" class="section-label">SẢN PHẨM &amp; GỢI Ý NỔI BẬT</h2>
+          <button type="button" id="btn-quick-add-showcase" class="section-add-btn" aria-label="Thêm thẻ sản phẩm nổi bật">
+            ➕ Thêm thẻ 2 cột
+          </button>
+        </div>
+        <div id="showcase-grid" class="showcase-grid"></div>
+      </section>
+
+      <!-- Thẻ giới thiệu ngắn -->
+      <section id="about-section" class="about-section" aria-label="Giới thiệu thêm">
+        <h2 id="about-title" class="section-label">VỀ MÌNH</h2>
+        <div class="about-card">
+          <div id="about-tags" class="tags-wrap"></div>
+          <p id="about-note" class="about-note"></p>
+        </div>
+      </section>
+
+      <!-- Chân trang -->
+      <footer class="bio-footer">
+        <button type="button" id="btn-save-vcard" class="footer-action-btn">
+          📇 Lưu danh bạ (.vcf)
+        </button>
+        <span class="footer-sep" aria-hidden="true">•</span>
+        <button type="button" id="btn-copy-page-link" class="footer-action-btn">
+          📋 Copy link trang này
+        </button>
+      </footer>
+    </article>
+  </main>
+
+  <!-- Hộp thoại Chỉnh Màu & Kiểu Giao Diện Trực Tiếp -->
+  <dialog id="theme-dialog" class="modal-dialog" aria-labelledby="theme-dialog-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 id="theme-dialog-title">🎨 Chỉnh Màu &amp; Kiểu Giao Diện</h3>
+          <p class="modal-sub">Chọn bộ màu có sẵn hoặc tự phối màu riêng theo gu của bạn.</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="theme-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body theme-panel-body">
+        <div class="theme-block">
+          <span class="theme-block-label">1. Bộ màu dựng sẵn (1 chạm)</span>
+          <div id="theme-presets-grid" class="theme-presets-grid"></div>
+        </div>
+
+        <div class="theme-block">
+          <label class="checkbox-field">
+            <input type="checkbox" id="th-use-custom">
+            <span><strong>Bật tự phối màu riêng</strong> (tự chọn màu nhấn &amp; màu nền)</span>
+          </label>
+
+          <div class="color-swatches-row" id="accent-swatches" aria-label="Gợi ý cặp màu nhanh"></div>
+
+          <div class="field-grid-2">
+            <label class="color-picker-field">
+              <span>Màu nhấn chính</span>
+              <div class="color-input-wrap">
+                <input type="color" id="th-accent-1" value="#00f2ea">
+                <code id="th-accent-1-hex">#00f2ea</code>
+              </div>
+            </label>
+            <label class="color-picker-field">
+              <span>Màu nhấn phụ (Gradient)</span>
+              <div class="color-input-wrap">
+                <input type="color" id="th-accent-2" value="#ff0050">
+                <code id="th-accent-2-hex">#ff0050</code>
+              </div>
+            </label>
+          </div>
+
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Tông nền trang</span>
+              <select id="th-bg-mode">
+                <option value="dark">Nền tối hiện đại</option>
+                <option value="light">Nền sáng sạch sẽ</option>
+                <option value="custom">Tự chọn màu nền</option>
+              </select>
+            </label>
+            <label class="color-picker-field" id="th-custom-bg-wrap">
+              <span>Màu nền tự chọn</span>
+              <div class="color-input-wrap">
+                <input type="color" id="th-custom-bg" value="#0f172a">
+                <code id="th-custom-bg-hex">#0f172a</code>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="theme-block">
+          <span class="theme-block-label">2. Kiểu dáng thẻ &amp; Font chữ</span>
+          <div class="field-grid-3">
+            <label class="field">
+              <span>Độ bo góc</span>
+              <select id="th-radius">
+                <option value="rounded">Mềm mại</option>
+                <option value="sharp">Vuông vức</option>
+                <option value="pill">Bo tròn tối đa</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Chất liệu thẻ</span>
+              <select id="th-surface">
+                <option value="glass">Kính mờ (Glass)</option>
+                <option value="solid">Phẳng đậm</option>
+                <option value="outline">Viền nét</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Kiểu chữ</span>
+              <select id="th-font">
+                <option value="sans">Hiện đại (Sans)</option>
+                <option value="serif">Thanh lịch (Serif)</option>
+                <option value="mono">Công nghệ (Mono)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="theme-block">
+          <span class="theme-block-label">3. Ảnh nền trang Bio (tùy chọn)</span>
+          <div class="avatar-editor-row">
+            <label class="field grow">
+              <span>Link ảnh nền / tên file (vd: <code>bg.jpg</code>)</span>
+              <input type="text" id="th-bg-image" placeholder="Để trống nếu dùng nền màu">
+            </label>
+            <label class="secondary-btn file-btn">
+              🖼 Chọn ảnh nền
+              <input type="file" id="th-bg-image-file" accept="image/*" hidden>
+            </label>
+            <button type="button" id="btn-clear-bg-image" class="mini-btn del" title="Bỏ ảnh nền">✕</button>
+          </div>
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Độ tối phủ nền (<span id="th-bg-overlay-val">55</span>%)</span>
+              <input type="range" id="th-bg-overlay" min="0" max="85" value="55">
+            </label>
+            <label class="field">
+              <span>Độ mờ ảnh nền (<span id="th-bg-blur-val">2</span>px)</span>
+              <input type="range" id="th-bg-blur" min="0" max="20" value="2">
+            </label>
+          </div>
+        </div>
+
+        <div class="theme-footer-actions">
+          <button type="button" id="btn-theme-save-config" class="primary-btn full-w">
+            💾 Tải profile-config.js (Lưu màu &amp; nền vĩnh viễn)
+          </button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Hộp thoại Liên hệ Zalo / SĐT -->
+  <dialog id="zalo-dialog" class="modal-dialog" aria-labelledby="zalo-dialog-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="zalo-dialog-title">Liên hệ qua Zalo</h3>
+        <button type="button" class="modal-close" data-close-dialog="zalo-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body center-body">
+        <p class="modal-desc">Số điện thoại / Zalo của mình:</p>
+        <div id="zalo-phone-display" class="big-phone-box">0900000000</div>
+        <div class="modal-btn-stack">
+          <a id="zalo-open-link" class="primary-btn full-w" href="#" target="_blank" rel="noopener noreferrer">
+            Mở Zalo Ngay
+          </a>
+          <button type="button" id="btn-copy-zalo" class="secondary-btn full-w">
+            📋 Copy Số Điện Thoại
+          </button>
+        </div>
+        <p class="modal-hint">Nếu mở từ trình duyệt trong TikTok không tự chuyển qua app Zalo, hãy bấm Copy SĐT rồi tìm trong Zalo nhé.</p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Hộp thoại Chia sẻ Link & Mã QR -->
+  <dialog id="share-dialog" class="modal-dialog" aria-labelledby="share-dialog-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="share-dialog-title">Chia sẻ trang Bio này</h3>
+        <button type="button" class="modal-close" data-close-dialog="share-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body center-body">
+        <div id="qr-container" class="qr-box" aria-label="Mã QR dẫn tới trang Bio"></div>
+        <p id="share-url-preview" class="share-url-text"></p>
+        <div class="modal-btn-stack">
+          <button type="button" id="btn-copy-share-url" class="primary-btn full-w">
+            📋 Copy Link Để Gắn TikTok / FB / Zalo
+          </button>
+          <button type="button" id="btn-native-share" class="secondary-btn full-w hidden">
+            📤 Chia Sẻ Nhanh Qua Ứng Dụng
+          </button>
+        </div>
+        <p id="local-file-note" class="modal-hint hidden">
+          Bạn đang mở file trực tiếp trên máy (<code>file://</code>). Để có đường link <code>https://...</code> gắn lên TikTok/FB/Zalo cho người khác xem, hãy đẩy thư mục <strong>DU_AN_3</strong> lên GitHub Pages nhé!
+        </p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Hộp thoại Studio Chỉnh Sửa Trực Quan -->
+  <dialog id="editor-dialog" class="modal-dialog editor-dialog" aria-labelledby="editor-dialog-title">
+    <form method="dialog" class="modal-box editor-box" id="editor-form">
+      <div class="modal-header">
+        <div>
+          <h3 id="editor-dialog-title">✏️ Tùy chỉnh trang Bio &amp; Kho Tài Liệu</h3>
+          <p class="modal-sub">Sửa trực tiếp rồi tải file <code>profile-config.js</code> về lưu để ai mở link cũng thấy thông tin mới.</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="editor-dialog" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="editor-body">
+        <!-- 1. Hồ sơ cá nhân -->
+        <fieldset class="editor-group">
+          <legend>1. Hồ sơ cá nhân &amp; Hiển thị</legend>
+
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Tên hiển thị</span>
+              <input type="text" id="ed-name" maxlength="60" placeholder="Ví dụ: Nguyễn Văn A">
+            </label>
+            <label class="field">
+              <span>Biệt danh / @handle</span>
+              <input type="text" id="ed-handle" maxlength="60" placeholder="@username">
+            </label>
+          </div>
+
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Dòng giới thiệu ngắn / Nghề nghiệp</span>
+              <input type="text" id="ed-badge" maxlength="80" placeholder="Creator • Chia sẻ tài liệu">
+            </label>
+            <label class="field">
+              <span>Địa điểm</span>
+              <input type="text" id="ed-location" maxlength="60" placeholder="TP. Hồ Chí Minh">
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Tiểu sử (Bio)</span>
+            <textarea id="ed-bio" rows="3" maxlength="320" placeholder="Giới thiệu ngắn về bạn..."></textarea>
+          </label>
+
+          <div class="avatar-editor-row">
+            <label class="field grow">
+              <span>Ảnh đại diện (dán link ảnh hoặc chọn ảnh từ máy)</span>
+              <input type="text" id="ed-avatar" placeholder="https://... hoặc để trống">
+            </label>
+            <label class="secondary-btn file-btn">
+              📷 Chọn ảnh từ máy
+              <input type="file" id="ed-avatar-file" accept="image/*" hidden>
+            </label>
+          </div>
+
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Thẻ phân loại (cách nhau dấu phẩy)</span>
+              <input type="text" id="ed-categories" placeholder="Creator, Tài liệu, Lifestyle">
+            </label>
+            <label class="checkbox-field">
+              <input type="checkbox" id="ed-verified">
+              <span>Hiện dấu tích xanh xác minh cạnh tên</span>
+            </label>
+          </div>
+
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Màu giao diện (Theme)</span>
+              <select id="ed-theme">
+                <option value="rose-taphub">Hồng Rose Sáng (TAPhub Style)</option>
+                <option value="midnight">Đêm Neon (TikTok Vibe)</option>
+                <option value="clean-light">Trắng Tối Giản (Sáng)</option>
+                <option value="matcha-mint">Xanh Matcha Học Tập</option>
+                <option value="sunset-pastel">Hoàng Hôn Pastel</option>
+                <option value="ocean-glass">Xanh Biển Glass</option>
+                <option value="luxury-gold">Đen Vàng Sang Trọng</option>
+              </select>
+            </label>
+            <label class="checkbox-field">
+              <input type="checkbox" id="ed-show-edit">
+              <span>Hiện nút "✏️ Chỉnh sửa" trên web (tắt đi khi đăng công khai, muốn mở lại chỉ cần thêm <code>?edit=1</code> vào cuối link)</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <!-- 2. Liên hệ nhanh -->
+        <fieldset class="editor-group">
+          <legend>2. Liên hệ nhanh (để trống nếu không dùng)</legend>
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Số điện thoại (Gọi &amp; Lưu danh bạ)</span>
+              <input type="tel" id="ed-phone" placeholder="09xxxxxxxx">
+            </label>
+            <label class="field">
+              <span>Số Zalo</span>
+              <input type="tel" id="ed-zalo" placeholder="09xxxxxxxx">
+            </label>
+            <label class="field">
+              <span>Link Messenger</span>
+              <input type="url" id="ed-messenger" placeholder="https://m.me/username">
+            </label>
+            <label class="field">
+              <span>Email</span>
+              <input type="email" id="ed-email" placeholder="email@gmail.com">
+            </label>
+          </div>
+        </fieldset>
+
+        <!-- 3. Thư viện Google Drive / Tài liệu học tập -->
+        <fieldset class="editor-group">
+          <legend>3. Kết nối Thư viện Drive &amp; Tài liệu học tập</legend>
+          <label class="checkbox-field">
+            <input type="checkbox" id="ed-drive-enabled">
+            <span>Hiển thị mục <strong>Kho Tài Liệu Học Tập (Google Drive)</strong> trên trang</span>
+          </label>
+
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Tiêu đề mục tài liệu</span>
+              <input type="text" id="ed-drive-title" placeholder="Kho Tài Liệu Học Tập (Google Drive)">
+            </label>
+            <label class="field">
+              <span>Chữ trên nút Drive chính</span>
+              <input type="text" id="ed-drive-btn-text" placeholder="Mở Toàn Bộ Kho Drive">
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Link thư mục Google Drive tổng (nhớ bật chia sẻ "Bất kỳ ai có đường liên kết")</span>
+            <input type="url" id="ed-drive-main-url" placeholder="https://drive.google.com/drive/folders/...">
+          </label>
+
+          <label class="field">
+            <span>Mô tả ngắn cho kho tài liệu</span>
+            <input type="text" id="ed-drive-desc" placeholder="Tổng hợp giáo trình, slide, đề cương ôn tập...">
+          </label>
+
+          <div id="ed-drive-items-container" class="ed-links-list"></div>
+          <button type="button" id="btn-add-drive-item" class="secondary-btn">➕ Thêm tài liệu / thư mục Drive con</button>
+        </fieldset>
+
+        <!-- 4. Danh sách Link Mạng Xã Hội -->
+        <fieldset class="editor-group">
+          <legend>4. Các nút Link (TikTok, Facebook, Zalo, Shop...)</legend>
+          <div id="ed-links-container" class="ed-links-list"></div>
+          <button type="button" id="btn-add-link" class="secondary-btn">➕ Thêm nút liên kết mới</button>
+        </fieldset>
+
+        <!-- 5. Giới thiệu thêm -->
+        <fieldset class="editor-group">
+          <legend>5. Mục "Về mình" &amp; Thẻ tag</legend>
+          <label class="checkbox-field">
+            <input type="checkbox" id="ed-about-enabled">
+            <span>Hiển thị mục "Về mình" ở dưới trang</span>
+          </label>
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Tiêu đề mục</span>
+              <input type="text" id="ed-about-title" placeholder="Về mình">
+            </label>
+            <label class="field">
+              <span>Các thẻ tag (cách nhau bởi dấu phẩy)</span>
+              <input type="text" id="ed-about-tags" placeholder="Chia sẻ tài liệu, Học tập, Hợp tác">
+            </label>
+          </div>
+          <label class="field">
+            <span>Ghi chú cuối mục</span>
+            <input type="text" id="ed-about-note" placeholder="Liên hệ qua Zalo hoặc Email...">
+          </label>
+        </fieldset>
+      </div>
+
+      <div class="editor-footer">
+        <div class="editor-footer-left">
+          <button type="button" id="btn-reset-default" class="danger-outline-btn">↺ Mặc định</button>
+        </div>
+        <div class="editor-footer-right">
+          <button type="button" id="btn-apply-preview" class="secondary-btn">👁 Áp dụng xem thử</button>
+          <button type="button" id="btn-copy-config" class="secondary-btn">📋 Copy mã config</button>
+          <button type="button" id="btn-download-config" class="primary-btn">💾 Tải profile-config.js</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại Thêm / Sửa Nhanh 1 Liên Kết -->
+  <dialog id="quick-link-dialog" class="modal-dialog" aria-labelledby="quick-link-title">
+    <form class="modal-box" id="quick-link-form">
+      <div class="modal-header">
+        <h3 id="quick-link-title">➕ Thêm liên kết mới</h3>
+        <button type="button" class="modal-close" data-close-dialog="quick-link-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body quick-form-body">
+        <label class="field">
+          <span>Nền tảng</span>
+          <select id="ql-platform">
+            <option value="tiktok">TikTok</option>
+            <option value="facebook">Facebook</option>
+            <option value="zalo">Zalo</option>
+            <option value="instagram">Instagram</option>
+            <option value="youtube">YouTube</option>
+            <option value="threads">Threads</option>
+            <option value="github">GitHub</option>
+            <option value="drive">Google Drive</option>
+            <option value="shop">Cửa hàng / Sản phẩm</option>
+            <option value="website">Website / Link khác</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Tiêu đề nút</span>
+          <input type="text" id="ql-title" required maxlength="80" placeholder="Ví dụ: Kênh TikTok Chính Thức">
+        </label>
+        <label class="field">
+          <span>Mô tả ngắn</span>
+          <input type="text" id="ql-subtitle" maxlength="100" placeholder="Xem video mới nhất &amp; theo dõi mình">
+        </label>
+        <label class="field">
+          <span>Đường dẫn (URL)</span>
+          <input type="url" id="ql-url" required placeholder="https://...">
+        </label>
+        <label class="checkbox-field">
+          <input type="checkbox" id="ql-highlight">
+          <span>Đánh dấu nổi bật (viền sáng)</span>
+        </label>
+        <div class="quick-form-actions">
+          <button type="button" class="secondary-btn" data-close-dialog="quick-link-dialog">Hủy</button>
+          <button type="submit" class="secondary-btn">✔ Lưu lên trang</button>
+          <button type="button" id="btn-ql-save-download" class="primary-btn">💾 Lưu &amp; Tải file</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại Thêm / Sửa Nhanh 1 Tài Liệu Drive -->
+  <dialog id="quick-drive-dialog" class="modal-dialog" aria-labelledby="quick-drive-title">
+    <form class="modal-box" id="quick-drive-form">
+      <div class="modal-header">
+        <h3 id="quick-drive-title">➕ Thêm tài liệu Drive</h3>
+        <button type="button" class="modal-close" data-close-dialog="quick-drive-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body quick-form-body">
+        <div class="field-grid-2">
+          <label class="field">
+            <span>Loại tài liệu</span>
+            <select id="qd-type">
+              <option value="folder">DRIVE — Thư mục</option>
+              <option value="pdf">PDF</option>
+              <option value="docs">DOCS — Tài liệu</option>
+              <option value="sheets">SHEET — Bảng tính</option>
+              <option value="slides">SLIDE</option>
+              <option value="video">VIDEO</option>
+              <option value="link">LINK — Liên kết</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Môn học / Nhãn</span>
+            <input type="text" id="qd-subject" maxlength="40" placeholder="Ví dụ: Toán cao cấp">
+          </label>
+        </div>
+        <label class="field">
+          <span>Tên tài liệu / Thư mục</span>
+          <input type="text" id="qd-title" required maxlength="90" placeholder="Ví dụ: Đề cương ôn tập cuối kỳ">
+        </label>
+        <label class="field">
+          <span>Mô tả ngắn</span>
+          <input type="text" id="qd-desc" maxlength="120" placeholder="File PDF có đáp án chi tiết...">
+        </label>
+        <label class="field">
+          <span>Link Google Drive</span>
+          <input type="url" id="qd-url" required placeholder="https://drive.google.com/...">
+        </label>
+        <div class="quick-form-actions">
+          <button type="button" class="secondary-btn" data-close-dialog="quick-drive-dialog">Hủy</button>
+          <button type="submit" class="secondary-btn">✔ Lưu lên trang</button>
+          <button type="button" id="btn-qd-save-download" class="primary-btn">💾 Lưu &amp; Tải file</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại Xác Nhận Xóa -->
+  <dialog id="confirm-delete-dialog" class="modal-dialog" aria-labelledby="confirm-delete-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="confirm-delete-title">🗑 Xác nhận xóa</h3>
+        <button type="button" class="modal-close" data-close-dialog="confirm-delete-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-delete-message" class="modal-desc"></p>
+        <div class="quick-form-actions">
+          <button type="button" class="secondary-btn" data-close-dialog="confirm-delete-dialog">Hủy</button>
+          <button type="button" id="btn-confirm-delete" class="danger-solid-btn">🗑 Xóa ngay</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Hộp thoại Chèn Ảnh Đại Diện & Ảnh Nền Nhanh -->
+  <dialog id="media-dialog" class="modal-dialog" aria-labelledby="media-dialog-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 id="media-dialog-title">🖼️ Chèn Ảnh Đại Diện &amp; Ảnh Nền</h3>
+          <p class="modal-sub">Chọn ảnh trực tiếp từ máy hoặc dán đường dẫn ảnh.</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="media-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body quick-form-body">
+        <div class="media-preview-strip">
+          <img id="md-avatar-preview" class="md-avatar-preview hidden" alt="Xem trước ảnh đại diện">
+          <div id="md-avatar-empty" class="md-avatar-empty">?</div>
+          <div class="md-avatar-btns">
+            <label class="primary-btn">
+              📷 Chọn ảnh đại diện từ máy
+              <input type="file" id="md-avatar-file" accept="image/*" hidden>
+            </label>
+            <button type="button" id="btn-md-clear-avatar" class="secondary-btn">🗑 Xóa ảnh đại diện</button>
+          </div>
+        </div>
+        <label class="field">
+          <span>Hoặc dán link ảnh đại diện / tên file (vd: <code>avatar.jpg</code>)</span>
+          <input type="text" id="md-avatar-url" placeholder="https://... hoặc để trống">
+        </label>
+
+        <hr class="modal-divider">
+
+        <div class="avatar-editor-row">
+          <label class="field grow">
+            <span>Ảnh nền trang Bio (dán link hoặc chọn từ máy)</span>
+            <input type="text" id="md-bg-url" placeholder="https://... hoặc để trống">
+          </label>
+          <label class="secondary-btn file-btn">
+            🖼 Chọn ảnh nền
+            <input type="file" id="md-bg-file" accept="image/*" hidden>
+          </label>
+          <button type="button" id="btn-md-clear-bg" class="mini-btn del" title="Bỏ ảnh nền">✕</button>
+        </div>
+
+        <div class="field-grid-2">
+          <label class="field">
+            <span>Độ tối phủ ảnh nền (<span id="md-bg-overlay-val">55</span>%)</span>
+            <input type="range" id="md-bg-overlay" min="0" max="85" value="55">
+          </label>
+          <label class="field">
+            <span>Độ mờ ảnh nền (<span id="md-bg-blur-val">2</span>px)</span>
+            <input type="range" id="md-bg-blur" min="0" max="20" value="2">
+          </label>
+        </div>
+
+        <div class="quick-form-actions">
+          <button type="button" class="secondary-btn" data-close-dialog="media-dialog">Đóng</button>
+          <button type="button" id="btn-md-save-config" class="primary-btn">💾 Tải profile-config.js</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Hộp thoại Cài Bài Hát (MP3 từ máy hoặc Link nhạc) -->
+  <dialog id="music-dialog" class="modal-dialog" aria-labelledby="music-dialog-title">
+    <form class="modal-box" id="music-form">
+      <div class="modal-header">
+        <div>
+          <h3 id="music-dialog-title">🎵 Chèn Bài Hát MP3 / Link Nhạc</h3>
+          <p class="modal-sub">Phát nhạc nền ngay trên trang Bio TikTok / FB / Zalo của bạn.</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="music-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body quick-form-body">
+        <label class="checkbox-field">
+          <input type="checkbox" id="mu-enabled">
+          <span><strong>Bật khung phát nhạc</strong> trên trang Bio</span>
+        </label>
+
+        <div class="field-grid-2">
+          <label class="field">
+            <span>Tên bài hát</span>
+            <input type="text" id="mu-title" maxlength="80" placeholder="Ví dụ: Em Gì Ơi">
+          </label>
+          <label class="field">
+            <span>Ca sĩ / Tác giả</span>
+            <input type="text" id="mu-artist" maxlength="60" placeholder="Ví dụ: Jack / K-ICM">
+          </label>
+        </div>
+
+        <div class="avatar-editor-row">
+          <label class="secondary-btn file-btn grow">
+            📁 Chọn file MP4 / Âm thanh từ máy (.mp4, .mp3, .wav, .m4a)
+            <input type="file" id="mu-file" accept="audio/*,video/mp4,video/webm,.mp4,.mp3,.wav,.m4a,.ogg" hidden>
+          </label>
+          <button type="button" id="btn-mu-convert-mp3" class="secondary-btn" title="Tách âm thanh từ MP4 / Link file trực tiếp sang MP3">
+            🔄 Đổi MP4 → MP3
+          </button>
+          <button type="button" id="btn-mu-clear" class="mini-btn del" title="Xóa nguồn nhạc">✕</button>
+        </div>
+
+        <label class="field">
+          <span>Hoặc dán Link MP3 / Link file MP4 trực tiếp / Link YouTube, Spotify, SoundCloud</span>
+          <input type="text" id="mu-src" placeholder="nhac.mp3 hoặc https://.../video.mp4 hoặc link YouTube/Spotify">
+        </label>
+
+        <p id="mu-source-hint" class="modal-hint left-hint"></p>
+
+        <!-- Khung nghe thử, nghe lại & tải MP3 vừa chọn/chuyển đổi -->
+        <div id="mu-preview-box" class="mu-preview-box hidden">
+          <div class="mu-preview-row">
+            <div class="mini-spinning-disc" id="mu-preview-disc" aria-hidden="true"></div>
+            <audio id="mu-preview-audio" class="music-preview-audio" controls></audio>
+          </div>
+          <div class="music-preview-actions">
+            <button type="button" id="btn-mu-replay-preview" class="mini-pill-btn">🔁 Nghe lại</button>
+            <a id="btn-mu-download-mp3" class="mini-pill-btn hidden" download="nhac_chuyen_doi.mp3">⬇ Tải file .MP3</a>
+          </div>
+        </div>
+
+        <div class="music-opts-grid">
+          <label class="checkbox-field">
+            <input type="checkbox" id="mu-loop">
+            <span>🔁 Lặp lại liên tục (tự nghe lại khi hết bài)</span>
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" id="mu-autoplay">
+            <span>👆 Tự phát khi người xem chạm lần đầu</span>
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" id="mu-allow-dl">
+            <span>⬇ Hiện nút tải MP3 trên thẻ nhạc Bio</span>
+          </label>
+        </div>
+
+        <div class="quick-form-actions">
+          <button type="button" class="secondary-btn" data-close-dialog="music-dialog">Hủy</button>
+          <button type="submit" class="secondary-btn">✔ Lưu vào trang</button>
+          <button type="button" id="btn-mu-save-download" class="primary-btn">💾 Lưu &amp; Tải file</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hộp thoại Thêm / Sửa Thẻ Sản Phẩm / Gợi Ý 2 Cột -->
+  <dialog id="quick-showcase-dialog" class="modal-dialog" aria-labelledby="quick-showcase-title">
+    <form class="modal-box" id="quick-showcase-form">
+      <div class="modal-header">
+        <h3 id="quick-showcase-title">➕ Thêm thẻ gợi ý (Lưới 2 cột)</h3>
+        <button type="button" class="modal-close" data-close-dialog="quick-showcase-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body quick-form-body">
+        <div class="avatar-editor-row">
+          <label class="field grow">
+            <span>Link ảnh sản phẩm / bìa thẻ</span>
+            <input type="text" id="qs-img" placeholder="https://... hoặc chọn ảnh từ máy">
+          </label>
+          <label class="secondary-btn file-btn">
+            📷 Chọn ảnh
+            <input type="file" id="qs-img-file" accept="image/*" hidden>
+          </label>
+        </div>
+        <div class="field-grid-2">
+          <label class="field">
+            <span>Nhãn góc trái (vd: TikTok, Shopee, HOT)</span>
+            <input type="text" id="qs-badge" maxlength="20" placeholder="TikTok">
+          </label>
+          <label class="field">
+            <span>Giá / Điểm nhấn (vd: 199.000đ)</span>
+            <input type="text" id="qs-price" maxlength="30" placeholder="Miễn phí / 199k">
+          </label>
+        </div>
+        <label class="field">
+          <span>Tên sản phẩm / Gợi ý</span>
+          <input type="text" id="qs-title" required maxlength="120" placeholder="Tên sản phẩm hoặc tài liệu nổi bật...">
+        </label>
+        <label class="field">
+          <span>Link chính (Xem / Mua ngay)</span>
+          <input type="url" id="qs-url" required placeholder="https://...">
+        </label>
+        <label class="field">
+          <span>Link Video review (tùy chọn)</span>
+          <input type="url" id="qs-video" placeholder="https://vt.tiktok.com/...">
+        </label>
+        <label class="checkbox-field">
+          <input type="checkbox" id="qs-hot">
+          <span>🔥 Đánh dấu HOT (viền vàng cam nổi bật)</span>
+        </label>
+        <div class="quick-form-actions">
+          <button type="button" class="secondary-btn" data-close-dialog="quick-showcase-dialog">Hủy</button>
+          <button type="submit" class="secondary-btn">✔ Lưu lên trang</button>
+          <button type="button" id="btn-qs-save-download" class="primary-btn">💾 Lưu &amp; Tải file</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Đĩa nhạc xoay nổi góc màn hình kiểu TikTok -->
+  <button type="button" id="floating-music-disc" class="floating-music-disc hidden" title="Bật / Tạm dừng nhạc nền" aria-label="Bật hoặc tạm dừng nhạc nền">
+    <span class="floating-disc-inner">
+      <img id="floating-disc-cover" class="music-disc-cover hidden" alt="">
+      <span id="floating-disc-icon" class="music-disc-icon">🎵</span>
+      <span class="music-disc-hole"></span>
+    </span>
+    <span class="float-note note-1" aria-hidden="true">♪</span>
+    <span class="float-note note-2" aria-hidden="true">♫</span>
+  </button>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="profile-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

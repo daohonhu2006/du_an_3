@@ -1,0 +1,2551 @@
+/**
+ * Logic Bio Link, Kho Tài Liệu Google Drive, Chỉnh Màu Tùy Chọn & Studio Chỉnh Sửa
+ */
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "du_an_3_bio_preview_v4";
+  const LEGACY_STORAGE_KEY = "du_an_3_bio_preview_v3";
+  const THEME_PRESETS = [
+    { id: "rose-taphub", label: "Hồng Rose (TAPhub)", c1: "#e63b7a", c2: "#ff6b9d", bg: "#f4f7f6" },
+    { id: "midnight", label: "Đêm Neon (TikTok)", c1: "#00f2ea", c2: "#ff0050", bg: "#0b0d14" },
+    { id: "clean-light", label: "Trắng Tối Giản", c1: "#2563eb", c2: "#0ea5e9", bg: "#f1f5f9" },
+    { id: "matcha-mint", label: "Xanh Matcha Học Tập", c1: "#10b981", c2: "#0d9488", bg: "#eef6f1" },
+    { id: "sunset-pastel", label: "Hoàng Hôn Pastel", c1: "#ff8fab", c2: "#ffb703", bg: "#25162b" },
+    { id: "ocean-glass", label: "Xanh Biển Glass", c1: "#38bdf8", c2: "#2dd4bf", bg: "#071928" },
+    { id: "luxury-gold", label: "Đen Vàng Sang Trọng", c1: "#f5c451", c2: "#d97706", bg: "#0c0b09" },
+  ];
+
+  const ACCENT_SWATCHES = [
+    { name: "Neon TikTok", c1: "#00f2ea", c2: "#ff0050" },
+    { name: "Xanh Drive", c1: "#22c55e", c2: "#3b82f6" },
+    { name: "Tím Mơ", c1: "#a855f7", c2: "#ec4899" },
+    { name: "Cam Nắng", c1: "#f97316", c2: "#eab308" },
+    { name: "Xanh Ngọc", c1: "#06b6d4", c2: "#10b981" },
+  ];
+
+  const PLATFORM_LABELS = {
+    tiktok: "TikTok",
+    facebook: "Facebook",
+    zalo: "Zalo",
+    instagram: "Instagram",
+    youtube: "YouTube",
+    threads: "Threads",
+    github: "GitHub",
+    drive: "Google Drive",
+    shop: "Cửa hàng / Sản phẩm",
+    website: "Website / Link khác",
+  };
+
+  const DOC_TYPES = {
+    folder: { label: "DRIVE", name: "Thư mục", cls: "doc-folder" },
+    pdf: { label: "PDF", name: "PDF", cls: "doc-pdf" },
+    docs: { label: "DOCS", name: "Tài liệu", cls: "doc-docs" },
+    sheets: { label: "SHEET", name: "Bảng tính", cls: "doc-sheets" },
+    slides: { label: "SLIDE", name: "Slide", cls: "doc-slides" },
+    video: { label: "VIDEO", name: "Video", cls: "doc-video" },
+    link: { label: "LINK", name: "Liên kết", cls: "doc-link" },
+  };
+
+  const DEFAULT_CONFIG = cloneData(window.PROFILE_CONFIG || {});
+  let activeConfig = loadInitialConfig();
+  let draftLinks = [];
+  let draftDriveItems = [];
+  let activeDocTypeFilter = "all";
+  let driveSearchQuery = "";
+  let editingLinkIndex = -1;
+  let editingDriveIndex = -1;
+  let editingShowcaseIndex = -1;
+  let pendingDeleteAction = null;
+  let localTempAudioUrl = null;
+  let localTempAudioName = "";
+  let lastPickedMediaFile = null;
+  let previewMp3BlobUrl = null;
+  let currentAudioKey = "";
+  let autoplayHookAttached = false;
+  let toastTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function cloneData(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function loadInitialConfig() {
+    const base = cloneData(DEFAULT_CONFIG);
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object" && parsed.profile) {
+          return {
+            ...base,
+            ...parsed,
+            customStyle: { ...(base.customStyle || {}), ...(parsed.customStyle || {}) },
+            driveLibrary: { ...(base.driveLibrary || {}), ...(parsed.driveLibrary || {}) },
+            showcase: { ...(base.showcase || {}), ...(parsed.showcase || {}) },
+            music: { ...(base.music || {}), ...(parsed.music || {}) },
+          };
+        }
+      }
+      // Giữ lại thông tin người dùng từ v3 nhưng nâng cấp sang layout TAPhub mới
+      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacy) {
+        const old = JSON.parse(legacy);
+        if (old && typeof old === "object" && old.profile) {
+          const migrated = {
+            ...base,
+            theme: "rose-taphub",
+            customStyle: {
+              ...base.customStyle,
+              bgImage: (old.customStyle && old.customStyle.bgImage) || "",
+              bgOverlay: (old.customStyle && old.customStyle.bgOverlay) ?? 55,
+              bgBlur: (old.customStyle && old.customStyle.bgBlur) ?? 2,
+            },
+            profile: { ...(base.profile || {}), ...(old.profile || {}) },
+            quickContacts: { ...(base.quickContacts || {}), ...(old.quickContacts || {}) },
+            links: Array.isArray(old.links) ? old.links : base.links,
+            music: { ...(base.music || {}), ...(old.music || {}) },
+            driveLibrary: {
+              ...(base.driveLibrary || {}),
+              ...(old.driveLibrary || {}),
+            },
+            showcase: cloneData(base.showcase || { enabled: true, title: "Sản phẩm & Gợi ý nổi bật", items: [] }),
+            about: { ...(base.about || {}), enabled: false },
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+          return migrated;
+        }
+      }
+    } catch (_err) {
+      // Bỏ qua lỗi đọc localStorage
+    }
+    return base;
+  }
+
+  function persistPreviewConfig() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(activeConfig));
+    } catch (_err) {
+      // Bỏ qua nếu vượt dung lượng localStorage
+    }
+  }
+
+  function sanitizeUrl(rawUrl) {
+    const trimmed = String(rawUrl || "").trim();
+    if (!trimmed) return "";
+    if (/^(https?:|mailto:|tel:)/i.test(trimmed)) return trimmed;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(trimmed)) return "https://" + trimmed;
+    return "";
+  }
+
+  function cleanPhone(raw) {
+    return String(raw || "").replace(/[^\d+]/g, "");
+  }
+
+  function getInitials(name) {
+    const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "?";
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function hexToRgb(hex) {
+    const clean = String(hex || "").replace("#", "");
+    if (!/^[0-9a-f]{6}$/i.test(clean)) return { r: 0, g: 242, b: 234 };
+    return {
+      r: parseInt(clean.slice(0, 2), 16),
+      g: parseInt(clean.slice(2, 4), 16),
+      b: parseInt(clean.slice(4, 6), 16),
+    };
+  }
+
+  function relativeLuminance(hex) {
+    const { r, g, b } = hexToRgb(hex);
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
+  function showToast(message) {
+    const toast = $("toast");
+    toast.textContent = message;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+
+  function copyText(text, successMsg) {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => showToast(successMsg),
+        () => fallbackCopy(text, successMsg)
+      );
+    } else {
+      fallbackCopy(text, successMsg);
+    }
+  }
+
+  function fallbackCopy(text, successMsg) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast(successMsg);
+    } catch (_err) {
+      showToast("Không tự copy được, bạn hãy bôi đen và copy thủ công nhé.");
+    }
+    ta.remove();
+  }
+
+  function createSvgIcon(platform) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "currentColor");
+    svg.setAttribute("aria-hidden", "true");
+
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const paths = {
+      tiktok:
+        "M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.27 6.27 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.02-.07z",
+      facebook:
+        "M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z",
+      zalo:
+        "M12 2C6.48 2 2 5.92 2 10.76c0 2.75 1.46 5.21 3.74 6.82L4.9 21.5l4.21-2.16c.92.25 1.89.38 2.89.38 5.52 0 10-3.92 10-8.96S17.52 2 12 2zm3.78 11.4H8.62v-1.3l4.66-4.46H8.85V6.2h6.72v1.3l-4.64 4.46h4.85v1.44z",
+      instagram:
+        "M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2m-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6m9.65 1.5a1.25 1.25 0 0 1 1.25 1.25A1.25 1.25 0 0 1 17.25 8 1.25 1.25 0 0 1 16 6.75a1.25 1.25 0 0 1 1.25-1.25M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3z",
+      youtube:
+        "M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.8 28.8 0 0 0 2 12a28.8 28.8 0 0 0 .42 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.8 28.8 0 0 0 22 12a28.8 28.8 0 0 0-.42-4.81zM10 15.11V8.89L15.4 12 10 15.11z",
+      threads:
+        "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1.1 14.8c-2.5 0-4.3-1.4-4.3-3.6 0-2 1.6-3.4 4.1-3.5.4 0 .8 0 1.2.1-.2-1.1-.9-1.7-2-1.7-.9 0-1.6.4-2.1 1l-1.5-1.1C9.3 6.8 10.6 6.2 12.2 6.2c2.3 0 3.9 1.5 4 4.1.9.4 1.5 1.2 1.5 2.2 0 2.4-2 4.3-4.6 4.3z",
+      github:
+        "M12 2A10 10 0 0 0 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0 0 12 2z",
+      drive:
+        "M7.71 3.5L1.15 15l3.43 6 6.55-11.5M9.73 15L6.3 21h13.12l3.43-6M22.28 14L15.42 2H8.57l6.86 12",
+      shop:
+        "M18 6h-2c0-2.21-1.79-4-4-4S8 3.79 8 6H6c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6-2c1.1 0 2 .9 2 2h-4c0-1.1.9-2 2-2zm6 16H6V8h2v2c0 .55.45 1 1 1s1-.45 1-1V8h4v2c0 .55.45 1 1 1s1-.45 1-1V8h2v12z",
+      website:
+        "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.81 2h2.95a15.65 15.65 0 0 0 1.38 3.56A8.03 8.03 0 0 1 5.07 16zm2.95-8H5.07a8.03 8.03 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.02 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.34.16-2h4.68c.09.66.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56A15.65 15.65 0 0 0 15.97 16h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z",
+      phone:
+        "M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2z",
+      mail:
+        "M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z",
+      messenger:
+        "M12 2C6.48 2 2 6.14 2 11.26c0 2.91 1.44 5.5 3.69 7.21V22l3.4-1.87c.92.25 1.89.39 2.91.39 5.52 0 10-4.14 10-9.26S17.52 2 12 2zm1 12.48-2.55-2.72-4.97 2.72 5.47-5.8 2.61 2.72 4.91-2.72-5.47 5.8z",
+    };
+
+    path.setAttribute("d", paths[platform] || paths.website);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function applyBackgroundPhoto(cs) {
+    const bgPhoto = $("page-bg-photo");
+    const bgOverlay = $("page-bg-overlay");
+    const raw = String((cs && cs.bgImage) || "").trim();
+    const isValid =
+      raw &&
+      (/^(https?:|data:image\/|blob:)/i.test(raw) || /^[a-z0-9._/-]+\.(png|jpe?g|webp|gif|avif)$/i.test(raw));
+
+    if (!isValid) {
+      bgPhoto.classList.add("hidden");
+      bgPhoto.style.backgroundImage = "";
+      return;
+    }
+
+    const safeCssUrl = raw.replace(/["\\\n\r]/g, "");
+    const blurPx = Number.isFinite(Number(cs.bgBlur)) ? Math.max(0, Math.min(20, Number(cs.bgBlur))) : 2;
+    const overlayPct = Number.isFinite(Number(cs.bgOverlay)) ? Math.max(0, Math.min(85, Number(cs.bgOverlay))) : 55;
+
+    bgPhoto.style.backgroundImage = `url("${safeCssUrl}")`;
+    bgPhoto.style.filter = blurPx > 0 ? `blur(${blurPx}px)` : "none";
+    bgOverlay.style.background = `rgba(8, 12, 22, ${(overlayPct / 100).toFixed(2)})`;
+    bgPhoto.classList.remove("hidden");
+  }
+
+  // -------------------------------------------------------------------
+  // Áp dụng Theme & Tự Phối Màu
+  // -------------------------------------------------------------------
+  function applyVisualStyle() {
+    const html = document.documentElement;
+    const cs = activeConfig.customStyle || {};
+    applyBackgroundPhoto(cs);
+    const validThemes = THEME_PRESETS.map((t) => t.id);
+    const theme = validThemes.includes(activeConfig.theme) ? activeConfig.theme : "midnight";
+
+    html.setAttribute("data-theme", theme);
+    html.setAttribute("data-radius", cs.cardRadius || "rounded");
+    html.setAttribute("data-surface", cs.cardSurface || "glass");
+    html.setAttribute("data-font", cs.fontStyle || "sans");
+
+    const customProps = [
+      "--accent-1",
+      "--accent-2",
+      "--accent-btn-text",
+      "--highlight-bg",
+      "--blob-1",
+      "--blob-2",
+      "--bg-page",
+      "--bg-card",
+      "--bg-item",
+      "--bg-item-hover",
+      "--bg-pill",
+      "--border-card",
+      "--border-item",
+      "--text-primary",
+      "--text-secondary",
+      "--text-muted",
+      "--modal-bg",
+      "--input-bg",
+    ];
+    customProps.forEach((p) => html.style.removeProperty(p));
+
+    if (!cs.useCustomColors) return;
+
+    const a1 = cs.accentPrimary || "#00f2ea";
+    const a2 = cs.accentSecondary || "#ff0050";
+    const rgb1 = hexToRgb(a1);
+    const rgb2 = hexToRgb(a2);
+
+    html.style.setProperty("--accent-1", a1);
+    html.style.setProperty("--accent-2", a2);
+    html.style.setProperty("--accent-btn-text", relativeLuminance(a1) > 0.62 ? "#0f172a" : "#ffffff");
+    html.style.setProperty(
+      "--highlight-bg",
+      `linear-gradient(135deg, rgba(${rgb1.r},${rgb1.g},${rgb1.b},0.18), rgba(${rgb2.r},${rgb2.g},${rgb2.b},0.16))`
+    );
+    html.style.setProperty("--blob-1", `rgba(${rgb1.r},${rgb1.g},${rgb1.b},0.24)`);
+    html.style.setProperty("--blob-2", `rgba(${rgb2.r},${rgb2.g},${rgb2.b},0.22)`);
+
+    if (cs.bgMode === "light") {
+      html.setAttribute("data-theme", "clean-light");
+      html.style.setProperty("--accent-1", a1);
+      html.style.setProperty("--accent-2", a2);
+      html.style.setProperty("--accent-btn-text", relativeLuminance(a1) > 0.62 ? "#0f172a" : "#ffffff");
+    } else if (cs.bgMode === "custom" && cs.customBgColor) {
+      const bgHex = cs.customBgColor;
+      const isLight = relativeLuminance(bgHex) > 0.55;
+      html.style.setProperty("--bg-page", bgHex);
+      html.style.setProperty("--modal-bg", bgHex);
+      if (isLight) {
+        html.style.setProperty("--bg-card", "rgba(255,255,255,0.88)");
+        html.style.setProperty("--bg-item", "rgba(255,255,255,0.92)");
+        html.style.setProperty("--bg-item-hover", "rgba(241,245,249,0.98)");
+        html.style.setProperty("--bg-pill", "rgba(15,23,42,0.07)");
+        html.style.setProperty("--border-card", "rgba(15,23,42,0.12)");
+        html.style.setProperty("--border-item", "rgba(15,23,42,0.12)");
+        html.style.setProperty("--text-primary", "#0f172a");
+        html.style.setProperty("--text-secondary", "#334155");
+        html.style.setProperty("--text-muted", "#64748b");
+        html.style.setProperty("--input-bg", "#ffffff");
+      } else {
+        html.style.setProperty("--bg-card", "rgba(15,20,32,0.78)");
+        html.style.setProperty("--bg-item", "rgba(255,255,255,0.07)");
+        html.style.setProperty("--bg-item-hover", "rgba(255,255,255,0.13)");
+        html.style.setProperty("--bg-pill", "rgba(255,255,255,0.09)");
+        html.style.setProperty("--border-card", "rgba(255,255,255,0.14)");
+        html.style.setProperty("--border-item", "rgba(255,255,255,0.12)");
+        html.style.setProperty("--text-primary", "#f8fafc");
+        html.style.setProperty("--text-secondary", "#cbd5e1");
+        html.style.setProperty("--text-muted", "#94a3b8");
+        html.style.setProperty("--input-bg", "rgba(10,14,24,0.85)");
+      }
+    }
+  }
+
+  function canEditMode() {
+    const urlParams = new URLSearchParams(window.location.search);
+    return activeConfig.showEditButton !== false || urlParams.get("edit") === "1";
+  }
+
+  function hasUnsavedDiff() {
+    try {
+      return JSON.stringify(activeConfig) !== JSON.stringify(DEFAULT_CONFIG);
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // Render Giao Diện Chính
+  // -------------------------------------------------------------------
+  function renderAll() {
+    applyVisualStyle();
+    const cfg = activeConfig;
+
+    const canEdit = canEditMode();
+    $("btn-open-editor").classList.toggle("hidden", !canEdit);
+    $("btn-open-music").classList.toggle("hidden", !canEdit);
+    $("btn-edit-avatar").classList.toggle("hidden", !canEdit);
+    $("btn-save-top").classList.toggle("hidden", !canEdit);
+    $("btn-quick-add-link").classList.toggle("hidden", !canEdit);
+    $("btn-quick-add-drive").classList.toggle("hidden", !canEdit);
+    $("btn-quick-add-showcase").classList.toggle("hidden", !canEdit);
+    $("unsaved-dot").classList.toggle("hidden", !(canEdit && hasUnsavedDiff()));
+
+    const p = cfg.profile || {};
+    document.title = p.name ? `${p.name} — Bio Link & Kho Tài Liệu` : "Trang Thông Tin Cá Nhân";
+
+    $("profile-name").textContent = p.name || "Tên Của Bạn";
+    $("profile-verified").classList.toggle("hidden", !p.verified);
+    $("profile-handle").textContent = p.handle || "";
+    $("profile-handle").classList.toggle("hidden", !p.handle);
+
+    $("sticky-name").textContent = p.name || "Tên Của Bạn";
+    $("sticky-handle").textContent = p.handle || "";
+
+    $("profile-badge").textContent = p.badge || "";
+    $("profile-badge").classList.toggle("hidden", !p.badge);
+
+    $("profile-location").textContent = p.location ? `📍 ${p.location}` : "";
+    $("profile-location").classList.toggle("hidden", !p.location);
+
+    $("profile-bio").textContent = p.bio || "";
+    $("profile-bio").classList.toggle("hidden", !p.bio);
+
+    const catWrap = $("profile-categories");
+    catWrap.replaceChildren();
+    const cats = Array.isArray(p.categories) ? p.categories.map((c) => String(c || "").trim()).filter(Boolean) : [];
+    cats.forEach((c) => {
+      const sp = document.createElement("span");
+      sp.className = "cat-pill";
+      sp.textContent = c;
+      catWrap.appendChild(sp);
+    });
+    catWrap.classList.toggle("hidden", cats.length === 0);
+
+    const avatarImg = $("profile-avatar-img");
+    const avatarFallback = $("profile-avatar-fallback");
+    const stickyImg = $("sticky-avatar-img");
+    const stickyFb = $("sticky-avatar-fallback");
+    const initials = getInitials(p.name);
+    avatarFallback.textContent = initials;
+    stickyFb.textContent = initials;
+
+    if (p.avatar && p.avatar.trim()) {
+      const avSrc = p.avatar.trim();
+      avatarImg.src = avSrc;
+      avatarImg.alt = `Ảnh đại diện của ${p.name || "bạn"}`;
+      avatarImg.classList.remove("hidden");
+      avatarFallback.classList.add("hidden");
+      stickyImg.src = avSrc;
+      stickyImg.classList.remove("hidden");
+      stickyFb.classList.add("hidden");
+      avatarImg.onerror = () => {
+        avatarImg.classList.add("hidden");
+        avatarFallback.classList.remove("hidden");
+        stickyImg.classList.add("hidden");
+        stickyFb.classList.remove("hidden");
+      };
+    } else {
+      avatarImg.classList.add("hidden");
+      avatarFallback.classList.remove("hidden");
+      stickyImg.classList.add("hidden");
+      stickyFb.classList.remove("hidden");
+    }
+
+    renderSocialIconRow(cfg.links || []);
+    renderQuickActions(cfg.quickContacts || {});
+    renderMusicSection(cfg.music || {});
+    renderLinks(cfg.links || []);
+    renderDriveLibrary(cfg.driveLibrary || {});
+    renderShowcase(cfg.showcase || {});
+    renderAbout(cfg.about || {});
+  }
+
+  function renderSocialIconRow(links) {
+    const nav = $("social-icon-row");
+    nav.replaceChildren();
+    (links || []).forEach((item) => {
+      const safeUrl = sanitizeUrl(item.url);
+      if (!safeUrl) return;
+      const plat = PLATFORM_LABELS[item.platform] ? item.platform : "website";
+      const isZalo = plat === "zalo" && /zalo\.me\/\d+/i.test(safeUrl);
+
+      const el = isZalo ? document.createElement("button") : document.createElement("a");
+      el.className = "soc-circle-btn";
+      el.title = item.title || PLATFORM_LABELS[plat];
+      el.setAttribute("aria-label", item.title || PLATFORM_LABELS[plat]);
+      el.appendChild(createSvgIcon(plat));
+
+      if (isZalo) {
+        el.type = "button";
+        const phoneMatch = safeUrl.match(/zalo\.me\/(\d+)/i);
+        el.addEventListener("click", () => openZaloModal(phoneMatch ? phoneMatch[1] : ""));
+      } else {
+        el.href = safeUrl;
+        el.target = "_blank";
+        el.rel = "noopener noreferrer";
+      }
+      nav.appendChild(el);
+    });
+    nav.classList.toggle("hidden", nav.children.length === 0);
+  }
+
+  function renderShowcase(sc) {
+    const sec = $("showcase-section");
+    const grid = $("showcase-grid");
+    const canEdit = canEditMode();
+    const items = Array.isArray(sc.items) ? sc.items : [];
+
+    $("jump-showcase-pill").classList.toggle("hidden", items.length === 0);
+    if (!sc.enabled || (items.length === 0 && !canEdit)) {
+      sec.classList.add("hidden");
+      return;
+    }
+    sec.classList.remove("hidden");
+    $("showcase-title").textContent = (sc.title || "SẢN PHẨM & GỢI Ý NỔI BẬT").toUpperCase();
+
+    grid.replaceChildren();
+    if (items.length === 0) {
+      grid.classList.add("hidden");
+      return;
+    }
+    grid.classList.remove("hidden");
+
+    items.forEach((item, idx) => {
+      const card = document.createElement("div");
+      card.className = "showcase-card" + (item.hot ? " is-hot" : "");
+
+      const imgWrap = document.createElement("div");
+      imgWrap.className = "showcase-img-wrap";
+      const safeImg = String(item.img || "").trim();
+      if (safeImg && (/^(https?:|data:image\/|blob:)/i.test(safeImg) || /^[a-z0-9._/-]+\.(png|jpe?g|webp|gif)$/i.test(safeImg))) {
+        const img = document.createElement("img");
+        img.className = "showcase-img";
+        img.src = safeImg;
+        img.alt = item.title || "Sản phẩm";
+        img.loading = "lazy";
+        imgWrap.appendChild(img);
+      } else {
+        const ph = document.createElement("div");
+        ph.className = "showcase-img-ph";
+        ph.textContent = "🛍️";
+        imgWrap.appendChild(ph);
+      }
+
+      if (item.badge) {
+        const b = document.createElement("span");
+        b.className = "showcase-badge";
+        b.textContent = item.badge;
+        imgWrap.appendChild(b);
+      }
+      if (item.hot) {
+        const h = document.createElement("span");
+        h.className = "showcase-hot-badge";
+        h.textContent = "🔥 HOT";
+        imgWrap.appendChild(h);
+      }
+      card.appendChild(imgWrap);
+
+      const body = document.createElement("div");
+      body.className = "showcase-body";
+      const h4 = document.createElement("h4");
+      h4.className = "showcase-card-title";
+      h4.textContent = item.title || "Sản phẩm";
+      body.appendChild(h4);
+
+      if (item.price) {
+        const pr = document.createElement("span");
+        pr.className = "showcase-price";
+        pr.textContent = item.price;
+        body.appendChild(pr);
+      }
+
+      const acts = document.createElement("div");
+      acts.className = "showcase-actions";
+      const mainUrl = sanitizeUrl(item.url);
+      const aBuy = document.createElement("a");
+      aBuy.className = "showcase-btn";
+      aBuy.textContent = "Xem ngay";
+      aBuy.href = mainUrl || "#";
+      if (mainUrl) {
+        aBuy.target = "_blank";
+        aBuy.rel = "noopener noreferrer";
+      }
+      acts.appendChild(aBuy);
+
+      const vidUrl = sanitizeUrl(item.video);
+      if (vidUrl) {
+        const aVid = document.createElement("a");
+        aVid.className = "showcase-btn video-btn";
+        aVid.textContent = "▶ Video";
+        aVid.href = vidUrl;
+        aVid.target = "_blank";
+        aVid.rel = "noopener noreferrer";
+        acts.appendChild(aVid);
+      }
+      body.appendChild(acts);
+      card.appendChild(body);
+
+      if (canEdit) {
+        const editBar = document.createElement("div");
+        editBar.className = "showcase-edit-bar";
+        const btnEd = document.createElement("button");
+        btnEd.type = "button";
+        btnEd.className = "item-action-btn";
+        btnEd.textContent = "✏️";
+        btnEd.title = "Sửa thẻ này";
+        btnEd.addEventListener("click", () => openQuickShowcaseDialog(idx));
+
+        const btnDel = document.createElement("button");
+        btnDel.type = "button";
+        btnDel.className = "item-action-btn del";
+        btnDel.textContent = "🗑";
+        btnDel.title = "Xóa thẻ này";
+        btnDel.addEventListener("click", () => {
+          openConfirmDelete(item.title || "thẻ này", () => {
+            activeConfig.showcase.items.splice(idx, 1);
+            persistPreviewConfig();
+            renderAll();
+            showToast("Đã xóa thẻ!");
+          });
+        });
+        editBar.appendChild(btnEd);
+        editBar.appendChild(btnDel);
+        card.appendChild(editBar);
+      }
+
+      grid.appendChild(card);
+    });
+  }
+
+  // -------------------------------------------------------------------
+  // Trình Phát Nhạc MP3 & Link Nhạc (YouTube / Spotify / SoundCloud)
+  // -------------------------------------------------------------------
+  function sanitizeAudioSrc(raw) {
+    const val = String(raw || "").trim();
+    if (!val) return "";
+    if (/^(https?:|data:audio\/|data:video\/mp4|blob:)/i.test(val)) return val;
+    if (/^[a-z0-9._/-]+\.(mp3|wav|m4a|ogg|aac|mp4)$/i.test(val)) return val;
+    return "";
+  }
+
+  function parseMusicSource(rawSrc) {
+    const src = String(rawSrc || "").trim();
+    if (!src) return { mode: "none" };
+
+    // YouTube
+    const ytMatch = src.match(
+      /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i
+    );
+    if (ytMatch) {
+      return {
+        mode: "embed",
+        provider: "YouTube",
+        embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}`,
+        height: 215,
+      };
+    }
+
+    // Spotify
+    const spMatch = src.match(/open\.spotify\.com\/(track|album|playlist)\/([A-Za-z0-9]+)/i);
+    if (spMatch) {
+      return {
+        mode: "embed",
+        provider: "Spotify",
+        embedUrl: `https://open.spotify.com/embed/${spMatch[1].toLowerCase()}/${spMatch[2]}`,
+        height: 152,
+      };
+    }
+
+    // SoundCloud
+    if (/^https?:\/\/(www\.)?soundcloud\.com\/.+/i.test(src)) {
+      return {
+        mode: "embed",
+        provider: "SoundCloud",
+        embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(src)}&color=%2300d2d3&auto_play=false`,
+        height: 166,
+      };
+    }
+
+    if (/tiktok\.com/i.test(src)) {
+      return {
+        mode: "unsupported",
+        message: "Link TikTok không tự tách ra MP3 trên trình duyệt được — hãy tải video về máy rồi chọn file đó vào trình phát.",
+      };
+    }
+
+    const audioUrl = sanitizeAudioSrc(src);
+    if (audioUrl) {
+      return { mode: "audio", audioUrl };
+    }
+    return { mode: "none" };
+  }
+
+  function formatAudioTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
+    const s = Math.floor(seconds);
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+
+  function syncDiscCoverImages() {
+    const av = String((activeConfig.profile && activeConfig.profile.avatar) || "").trim();
+    const pairs = [
+      ["music-disc-cover", "music-disc-icon"],
+      ["floating-disc-cover", "floating-disc-icon"],
+    ];
+    pairs.forEach(([imgId, iconId]) => {
+      const img = $(imgId);
+      const icon = $(iconId);
+      if (av) {
+        img.src = av;
+        img.classList.remove("hidden");
+        icon.classList.add("hidden");
+      } else {
+        img.classList.add("hidden");
+        icon.classList.remove("hidden");
+      }
+    });
+  }
+
+  function renderMusicSection(music) {
+    const sec = $("music-section");
+    const playerCard = $("music-player-card");
+    const embedCard = $("music-embed-card");
+    const emptyBtn = $("btn-music-empty-add");
+    const floatDisc = $("floating-music-disc");
+    const audioEl = $("bio-audio-el");
+    const canEdit = canEditMode();
+
+    syncDiscCoverImages();
+
+    const parsed = parseMusicSource(
+      localTempAudioUrl && localTempAudioName && music.src === localTempAudioName ? localTempAudioUrl : music.src
+    );
+
+    if (!music.enabled || parsed.mode === "none" || parsed.mode === "unsupported") {
+      if (!audioEl.paused) audioEl.pause();
+      playerCard.classList.add("hidden");
+      embedCard.classList.add("hidden");
+      floatDisc.classList.add("hidden");
+      floatDisc.classList.remove("is-playing");
+      $("music-embed-frame-wrap").replaceChildren();
+
+      if (canEdit) {
+        sec.classList.remove("hidden");
+        emptyBtn.classList.remove("hidden");
+      } else {
+        sec.classList.add("hidden");
+        emptyBtn.classList.add("hidden");
+      }
+      return;
+    }
+
+    sec.classList.remove("hidden");
+    emptyBtn.classList.add("hidden");
+
+    if (parsed.mode === "embed") {
+      if (!audioEl.paused) audioEl.pause();
+      playerCard.classList.add("hidden");
+      floatDisc.classList.add("hidden");
+      floatDisc.classList.remove("is-playing");
+      embedCard.classList.remove("hidden");
+      $("music-embed-title").textContent = `${music.title || parsed.provider}${music.artist ? " — " + music.artist : ""}`;
+      $("btn-music-edit-embed").classList.toggle("hidden", !canEdit);
+
+      const wrap = $("music-embed-frame-wrap");
+      const currentIframe = wrap.querySelector("iframe");
+      if (!currentIframe || currentIframe.src !== parsed.embedUrl) {
+        wrap.replaceChildren();
+        const iframe = document.createElement("iframe");
+        iframe.src = parsed.embedUrl;
+        iframe.height = String(parsed.height);
+        iframe.loading = "lazy";
+        iframe.allow = "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture";
+        iframe.title = `Trình phát nhạc ${parsed.provider}`;
+        wrap.appendChild(iframe);
+      }
+      return;
+    }
+
+    // Chế độ phát file MP3 / âm thanh trực tiếp
+    embedCard.classList.add("hidden");
+    $("music-embed-frame-wrap").replaceChildren();
+    playerCard.classList.remove("hidden");
+    floatDisc.classList.remove("hidden");
+
+    $("music-title-display").textContent = music.title || "Nhạc nền";
+    $("music-artist-display").textContent = music.artist ? `• ${music.artist}` : "";
+    $("btn-music-edit-inline").classList.toggle("hidden", !canEdit);
+
+    const dlBtn = $("btn-music-download");
+    const canDownload = Boolean(music.allowDownload && parsed.audioUrl);
+    dlBtn.classList.toggle("hidden", !canDownload);
+    if (canDownload) {
+      dlBtn.href = parsed.audioUrl;
+      const safeTitle = String(music.title || "nhac_nen").replace(/[^\w\s-]/g, "").trim() || "nhac_nen";
+      dlBtn.download = `${safeTitle}.mp3`;
+    }
+
+    audioEl.loop = music.loop !== false;
+    if (currentAudioKey !== parsed.audioUrl) {
+      currentAudioKey = parsed.audioUrl;
+      audioEl.src = parsed.audioUrl;
+      $("music-seek").value = "0";
+      $("music-time-display").textContent = "00:00";
+      playerCard.classList.remove("is-playing");
+      floatDisc.classList.remove("is-playing");
+      $("btn-music-play").textContent = "▶";
+    }
+
+    if (music.autoplayOnInteract && !autoplayHookAttached) {
+      autoplayHookAttached = true;
+      const tryPlayOnce = () => {
+        if (activeConfig.music && activeConfig.music.enabled && activeConfig.music.autoplayOnInteract && audioEl.paused && currentAudioKey) {
+          audioEl.play().catch(() => {});
+        }
+        document.removeEventListener("pointerdown", tryPlayOnce);
+      };
+      document.addEventListener("pointerdown", tryPlayOnce, { passive: true });
+    }
+  }
+
+  function renderQuickActions(qc) {
+    const wrap = $("quick-actions");
+    wrap.replaceChildren();
+
+    const phone = cleanPhone(qc.phone);
+    if (phone) {
+      const a = document.createElement("a");
+      a.className = "quick-btn";
+      a.href = `tel:${phone}`;
+      a.appendChild(createSvgIcon("phone"));
+      a.appendChild(document.createTextNode("Gọi điện"));
+      wrap.appendChild(a);
+    }
+
+    const zalo = cleanPhone(qc.zaloPhone);
+    if (zalo) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quick-btn";
+      btn.appendChild(createSvgIcon("zalo"));
+      btn.appendChild(document.createTextNode("Zalo"));
+      btn.addEventListener("click", () => openZaloModal(zalo));
+      wrap.appendChild(btn);
+    }
+
+    const msgUrl = sanitizeUrl(qc.messengerUrl);
+    if (msgUrl) {
+      const a = document.createElement("a");
+      a.className = "quick-btn";
+      a.href = msgUrl;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.appendChild(createSvgIcon("messenger"));
+      a.appendChild(document.createTextNode("Messenger"));
+      wrap.appendChild(a);
+    }
+
+    const email = String(qc.email || "").trim();
+    if (email) {
+      const a = document.createElement("a");
+      a.className = "quick-btn";
+      a.href = `mailto:${email}`;
+      a.appendChild(createSvgIcon("mail"));
+      a.appendChild(document.createTextNode("Email"));
+      wrap.appendChild(a);
+    }
+
+    wrap.classList.toggle("hidden", wrap.children.length === 0);
+  }
+
+  function renderLinks(links) {
+    const list = $("links-list");
+    list.replaceChildren();
+    const canEdit = canEditMode();
+
+    if (!links || links.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "drive-empty";
+      empty.textContent = canEdit
+        ? "Chưa có liên kết nào — bấm '➕ Thêm link' ở trên để thêm mới."
+        : "Chưa có liên kết nào.";
+      list.appendChild(empty);
+      return;
+    }
+
+    links.forEach((item, idx) => {
+      const safeUrl = sanitizeUrl(item.url);
+      if (!safeUrl && !item.title && !canEdit) return;
+
+      const row = document.createElement("div");
+      row.className = "link-row";
+
+      const plat = PLATFORM_LABELS[item.platform] ? item.platform : "website";
+      const isZalo = plat === "zalo" && /zalo\.me\/\d+/i.test(safeUrl);
+
+      const el = isZalo ? document.createElement("button") : document.createElement("a");
+      if (isZalo) {
+        el.type = "button";
+        const phoneMatch = safeUrl.match(/zalo\.me\/(\d+)/i);
+        el.addEventListener("click", () => openZaloModal(phoneMatch ? phoneMatch[1] : ""));
+      } else {
+        el.href = safeUrl || "#";
+        if (safeUrl) {
+          el.target = "_blank";
+          el.rel = "noopener noreferrer";
+        } else {
+          el.addEventListener("click", (e) => {
+            e.preventDefault();
+            showToast("Link này chưa có đường dẫn hợp lệ.");
+          });
+        }
+      }
+
+      el.className = "link-card" + (item.highlight ? " is-highlight" : "");
+
+      const badge = document.createElement("span");
+      badge.className = `link-icon-badge plat-${plat}`;
+      badge.appendChild(createSvgIcon(plat));
+
+      const txtWrap = document.createElement("span");
+      txtWrap.className = "link-text";
+
+      const titleEl = document.createElement("span");
+      titleEl.className = "link-title";
+      titleEl.textContent = item.title || PLATFORM_LABELS[plat];
+      txtWrap.appendChild(titleEl);
+
+      if (item.subtitle) {
+        const subEl = document.createElement("span");
+        subEl.className = "link-sub";
+        subEl.textContent = item.subtitle;
+        txtWrap.appendChild(subEl);
+      }
+
+      const arrow = document.createElement("span");
+      arrow.className = "link-arrow";
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "›";
+
+      el.appendChild(badge);
+      el.appendChild(txtWrap);
+      el.appendChild(arrow);
+      row.appendChild(el);
+
+      if (canEdit) {
+        const actions = document.createElement("div");
+        actions.className = "inline-item-actions";
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "item-action-btn";
+        editBtn.title = "Sửa liên kết này";
+        editBtn.setAttribute("aria-label", `Sửa ${item.title || "liên kết"}`);
+        editBtn.textContent = "✏️";
+        editBtn.addEventListener("click", () => openQuickLinkDialog(idx));
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "item-action-btn del";
+        delBtn.title = "Xóa liên kết này";
+        delBtn.setAttribute("aria-label", `Xóa ${item.title || "liên kết"}`);
+        delBtn.textContent = "🗑";
+        delBtn.addEventListener("click", () => {
+          openConfirmDelete(item.title || "liên kết này", () => {
+            activeConfig.links.splice(idx, 1);
+            persistPreviewConfig();
+            renderAll();
+            showToast("Đã xóa liên kết!");
+          });
+        });
+
+        actions.appendChild(editBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(actions);
+      }
+
+      list.appendChild(row);
+    });
+  }
+
+  function renderDriveLibrary(lib) {
+    const sec = $("drive-section");
+    if (!lib || !lib.enabled) {
+      sec.classList.add("hidden");
+      return;
+    }
+    sec.classList.remove("hidden");
+
+    $("drive-section-title").textContent = (lib.title || "KHO TÀI LIỆU HỌC TẬP").toUpperCase();
+    $("drive-desc").textContent = lib.description || "Truy cập thư viện tài liệu học tập trên Google Drive.";
+
+    const mainUrl = sanitizeUrl(lib.mainFolderUrl);
+    const mainBtn = $("drive-main-btn");
+    mainBtn.textContent = `📂 ${lib.mainButtonText || "Mở Toàn Bộ Kho Drive"}`;
+    mainBtn.href = mainUrl || "#";
+    mainBtn.classList.toggle("hidden", !mainUrl);
+    $("btn-copy-drive-main").classList.toggle("hidden", !mainUrl);
+
+    const items = Array.isArray(lib.items) ? lib.items : [];
+    const filterBar = $("drive-filter-bar");
+    filterBar.classList.toggle("hidden", items.length < 2);
+
+    if (items.length >= 2) {
+      renderDriveFilterChips(items);
+    }
+    renderDriveItems(items);
+  }
+
+  function renderDriveFilterChips(items) {
+    const chipsWrap = $("drive-type-chips");
+    chipsWrap.replaceChildren();
+
+    const presentTypes = Array.from(new Set(items.map((it) => (DOC_TYPES[it.type] ? it.type : "folder"))));
+    const options = [{ key: "all", label: `Tất cả (${items.length})` }].concat(
+      presentTypes.map((t) => ({ key: t, label: DOC_TYPES[t].name }))
+    );
+
+    if (!options.some((o) => o.key === activeDocTypeFilter)) {
+      activeDocTypeFilter = "all";
+    }
+
+    options.forEach((opt) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "filter-chip" + (activeDocTypeFilter === opt.key ? " active" : "");
+      btn.textContent = opt.label;
+      btn.addEventListener("click", () => {
+        activeDocTypeFilter = opt.key;
+        renderDriveFilterChips(items);
+        renderDriveItems(items);
+      });
+      chipsWrap.appendChild(btn);
+    });
+  }
+
+  function renderDriveItems(items) {
+    const list = $("drive-items-list");
+    list.replaceChildren();
+    const canEdit = canEditMode();
+
+    if (items.length === 0) {
+      list.classList.add("hidden");
+      return;
+    }
+    list.classList.remove("hidden");
+
+    const q = driveSearchQuery.trim().toLowerCase();
+    const filtered = items.filter((item) => {
+      const t = DOC_TYPES[item.type] ? item.type : "folder";
+      if (activeDocTypeFilter !== "all" && t !== activeDocTypeFilter) return false;
+      if (!q) return true;
+      const hay = `${item.title || ""} ${item.subject || ""} ${item.description || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (items.length > 0 && filtered.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "drive-empty";
+      empty.textContent = "Không tìm thấy tài liệu phù hợp với từ khóa của bạn.";
+      list.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((item) => {
+      const realIdx = items.indexOf(item);
+      const t = DOC_TYPES[item.type] ? item.type : "folder";
+      const meta = DOC_TYPES[t];
+      const safeUrl = sanitizeUrl(item.url);
+
+      const card = document.createElement("div");
+      card.className = "drive-item-card";
+
+      const link = document.createElement("a");
+      link.className = "drive-item-link";
+      link.href = safeUrl || "#";
+      if (safeUrl) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      } else {
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          showToast("Mục tài liệu này chưa có link Drive.");
+        });
+      }
+
+      const typeBadge = document.createElement("span");
+      typeBadge.className = `doc-type-badge ${meta.cls}`;
+      typeBadge.textContent = meta.label;
+
+      const textBox = document.createElement("span");
+      textBox.className = "drive-item-text";
+
+      const topRow = document.createElement("span");
+      topRow.className = "drive-item-top";
+
+      const title = document.createElement("span");
+      title.className = "drive-item-title";
+      title.textContent = item.title || "Tài liệu học tập";
+      topRow.appendChild(title);
+
+      if (item.subject) {
+        const subPill = document.createElement("span");
+        subPill.className = "drive-subject-pill";
+        subPill.textContent = item.subject;
+        topRow.appendChild(subPill);
+      }
+
+      textBox.appendChild(topRow);
+      if (item.description) {
+        const desc = document.createElement("span");
+        desc.className = "drive-item-desc";
+        desc.textContent = item.description;
+        textBox.appendChild(desc);
+      }
+
+      link.appendChild(typeBadge);
+      link.appendChild(textBox);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "drive-copy-btn";
+      copyBtn.title = "Copy link tài liệu này";
+      copyBtn.setAttribute("aria-label", `Copy link ${item.title || "tài liệu"}`);
+      copyBtn.textContent = "📋";
+      copyBtn.addEventListener("click", () => {
+        if (safeUrl) {
+          copyText(safeUrl, `Đã copy link: ${item.title || "Tài liệu"}`);
+        } else {
+          showToast("Tài liệu này chưa có đường dẫn.");
+        }
+      });
+
+      card.appendChild(link);
+      card.appendChild(copyBtn);
+
+      if (canEdit) {
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "item-action-btn";
+        editBtn.title = "Sửa tài liệu này";
+        editBtn.setAttribute("aria-label", `Sửa ${item.title || "tài liệu"}`);
+        editBtn.textContent = "✏️";
+        editBtn.addEventListener("click", () => openQuickDriveDialog(realIdx));
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "item-action-btn del";
+        delBtn.title = "Xóa tài liệu này";
+        delBtn.setAttribute("aria-label", `Xóa ${item.title || "tài liệu"}`);
+        delBtn.textContent = "🗑";
+        delBtn.addEventListener("click", () => {
+          openConfirmDelete(item.title || "tài liệu này", () => {
+            if (realIdx >= 0) {
+              activeConfig.driveLibrary.items.splice(realIdx, 1);
+              persistPreviewConfig();
+              renderAll();
+              showToast("Đã xóa tài liệu!");
+            }
+          });
+        });
+
+        card.appendChild(editBtn);
+        card.appendChild(delBtn);
+      }
+
+      list.appendChild(card);
+    });
+  }
+
+  function renderAbout(about) {
+    const sec = $("about-section");
+    if (!about.enabled) {
+      sec.classList.add("hidden");
+      return;
+    }
+    sec.classList.remove("hidden");
+    $("about-title").textContent = (about.title || "VỀ MÌNH").toUpperCase();
+
+    const tagsWrap = $("about-tags");
+    tagsWrap.replaceChildren();
+    (about.tags || []).forEach((tag) => {
+      const clean = String(tag || "").trim();
+      if (!clean) return;
+      const span = document.createElement("span");
+      span.className = "tag-chip";
+      span.textContent = clean;
+      tagsWrap.appendChild(span);
+    });
+
+    $("about-note").textContent = about.note || "";
+    $("about-note").classList.toggle("hidden", !about.note);
+  }
+
+  // -------------------------------------------------------------------
+  // Hộp thoại Chọn Màu & Kiểu Dáng
+  // -------------------------------------------------------------------
+  function openThemeDialog() {
+    const cs = activeConfig.customStyle || {};
+    renderThemePresetButtons();
+    renderAccentSwatches();
+
+    $("th-use-custom").checked = Boolean(cs.useCustomColors);
+    $("th-accent-1").value = cs.accentPrimary || "#00f2ea";
+    $("th-accent-1-hex").textContent = cs.accentPrimary || "#00f2ea";
+    $("th-accent-2").value = cs.accentSecondary || "#ff0050";
+    $("th-accent-2-hex").textContent = cs.accentSecondary || "#ff0050";
+    $("th-bg-mode").value = cs.bgMode || "dark";
+    $("th-custom-bg").value = cs.customBgColor || "#0f172a";
+    $("th-custom-bg-hex").textContent = cs.customBgColor || "#0f172a";
+    $("th-custom-bg-wrap").classList.toggle("hidden", $("th-bg-mode").value !== "custom");
+    $("th-radius").value = cs.cardRadius || "rounded";
+    $("th-surface").value = cs.cardSurface || "glass";
+    $("th-font").value = cs.fontStyle || "sans";
+    $("th-bg-image").value = cs.bgImage || "";
+    $("th-bg-overlay").value = String(cs.bgOverlay ?? 55);
+    $("th-bg-overlay-val").textContent = String(cs.bgOverlay ?? 55);
+    $("th-bg-blur").value = String(cs.bgBlur ?? 2);
+    $("th-bg-blur-val").textContent = String(cs.bgBlur ?? 2);
+
+    $("theme-dialog").showModal();
+  }
+
+  function renderThemePresetButtons() {
+    const grid = $("theme-presets-grid");
+    grid.replaceChildren();
+    const cs = activeConfig.customStyle || {};
+
+    THEME_PRESETS.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isSelected = !cs.useCustomColors && activeConfig.theme === p.id;
+      btn.className = "theme-preset-btn" + (isSelected ? " active" : "");
+
+      const dot = document.createElement("span");
+      dot.className = "theme-swatch-dot";
+      dot.style.background = `linear-gradient(135deg, ${p.c1}, ${p.c2})`;
+
+      const lbl = document.createElement("span");
+      lbl.textContent = p.label;
+
+      btn.appendChild(dot);
+      btn.appendChild(lbl);
+      btn.addEventListener("click", () => {
+        activeConfig.theme = p.id;
+        activeConfig.customStyle = {
+          ...(activeConfig.customStyle || {}),
+          useCustomColors: false,
+          accentPrimary: p.c1,
+          accentSecondary: p.c2,
+        };
+        $("th-use-custom").checked = false;
+        $("th-accent-1").value = p.c1;
+        $("th-accent-1-hex").textContent = p.c1;
+        $("th-accent-2").value = p.c2;
+        $("th-accent-2-hex").textContent = p.c2;
+        persistPreviewConfig();
+        renderAll();
+        renderThemePresetButtons();
+      });
+      grid.appendChild(btn);
+    });
+  }
+
+  function renderAccentSwatches() {
+    const row = $("accent-swatches");
+    row.replaceChildren();
+    ACCENT_SWATCHES.forEach((sw) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quick-swatch-btn";
+
+      const circle = document.createElement("span");
+      circle.className = "quick-swatch-circle";
+      circle.style.background = `linear-gradient(135deg, ${sw.c1}, ${sw.c2})`;
+
+      btn.appendChild(circle);
+      btn.appendChild(document.createTextNode(sw.name));
+      btn.addEventListener("click", () => {
+        $("th-use-custom").checked = true;
+        $("th-accent-1").value = sw.c1;
+        $("th-accent-1-hex").textContent = sw.c1;
+        $("th-accent-2").value = sw.c2;
+        $("th-accent-2-hex").textContent = sw.c2;
+        syncThemeDialogToConfig();
+      });
+      row.appendChild(btn);
+    });
+  }
+
+  function syncThemeDialogToConfig() {
+    $("th-accent-1-hex").textContent = $("th-accent-1").value;
+    $("th-accent-2-hex").textContent = $("th-accent-2").value;
+    $("th-custom-bg-hex").textContent = $("th-custom-bg").value;
+    $("th-custom-bg-wrap").classList.toggle("hidden", $("th-bg-mode").value !== "custom");
+    $("th-bg-overlay-val").textContent = $("th-bg-overlay").value;
+    $("th-bg-blur-val").textContent = $("th-bg-blur").value;
+
+    activeConfig.customStyle = {
+      useCustomColors: $("th-use-custom").checked,
+      accentPrimary: $("th-accent-1").value,
+      accentSecondary: $("th-accent-2").value,
+      bgMode: $("th-bg-mode").value,
+      customBgColor: $("th-custom-bg").value,
+      bgImage: $("th-bg-image").value.trim(),
+      bgOverlay: Number($("th-bg-overlay").value),
+      bgBlur: Number($("th-bg-blur").value),
+      cardRadius: $("th-radius").value,
+      cardSurface: $("th-surface").value,
+      fontStyle: $("th-font").value,
+    };
+    persistPreviewConfig();
+    renderAll();
+    renderThemePresetButtons();
+  }
+
+  // -------------------------------------------------------------------
+  // Zalo, Share QR & Lưu danh bạ (.vcf)
+  // -------------------------------------------------------------------
+  function openZaloModal(phone) {
+    const clean = cleanPhone(phone || (activeConfig.quickContacts && activeConfig.quickContacts.zaloPhone));
+    const zaloId = clean.replace(/^\+/, "");
+    $("zalo-phone-display").textContent = clean || "Chưa có SĐT Zalo";
+    $("zalo-open-link").href = zaloId ? `https://zalo.me/${zaloId}` : "https://zalo.me/";
+    $("btn-copy-zalo").onclick = () => copyText(clean, "Đã copy số điện thoại Zalo!");
+    $("zalo-dialog").showModal();
+  }
+
+  function openShareModal() {
+    const currentUrl = window.location.href.split("?")[0];
+    $("share-url-preview").textContent = currentUrl;
+    $("local-file-note").classList.toggle("hidden", window.location.protocol !== "file:");
+    $("btn-native-share").classList.toggle("hidden", typeof navigator.share !== "function");
+
+    const qrBox = $("qr-container");
+    qrBox.replaceChildren();
+    if (typeof window.QRCode === "function") {
+      try {
+        new window.QRCode(qrBox, {
+          text: currentUrl,
+          width: 156,
+          height: 156,
+          colorDark: "#0f172a",
+          colorLight: "#ffffff",
+        });
+      } catch (_err) {
+        renderQrFallback(qrBox);
+      }
+    } else {
+      renderQrFallback(qrBox);
+    }
+
+    $("share-dialog").showModal();
+  }
+
+  function renderQrFallback(box) {
+    const p = document.createElement("p");
+    p.style.margin = "0";
+    p.style.color = "#334155";
+    p.style.fontSize = "0.82rem";
+    p.textContent = "Đang offline — hãy bấm nút Copy Link bên dưới để gắn lên TikTok / FB / Zalo.";
+    box.appendChild(p);
+  }
+
+  function downloadVCard() {
+    const p = activeConfig.profile || {};
+    const qc = activeConfig.quickContacts || {};
+    const phone = cleanPhone(qc.phone || qc.zaloPhone);
+    const url = window.location.href.split("?")[0];
+
+    const lines = [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      `FN:${p.name || "Lien he"}`,
+    ];
+    if (phone) lines.push(`TEL;TYPE=CELL:${phone}`);
+    if (qc.email) lines.push(`EMAIL:${qc.email}`);
+    if (url.startsWith("http")) lines.push(`URL:${url}`);
+    if (p.bio) lines.push(`NOTE:${String(p.bio).replace(/\r?\n/g, " ")}`);
+    lines.push("END:VCARD");
+
+    const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/vcard;charset=utf-8" });
+    const dl = document.createElement("a");
+    dl.href = URL.createObjectURL(blob);
+    dl.download = "danh_ba.vcf";
+    dl.click();
+    setTimeout(() => URL.revokeObjectURL(dl.href), 1500);
+    showToast("Đã tải file danh bạ (.vcf)!");
+  }
+
+  // -------------------------------------------------------------------
+  // Studio Chỉnh Sửa Trực Quan
+  // -------------------------------------------------------------------
+  function openEditor() {
+    const cfg = activeConfig;
+    const p = cfg.profile || {};
+    const qc = cfg.quickContacts || {};
+    const drv = cfg.driveLibrary || {};
+    const ab = cfg.about || {};
+
+    $("ed-name").value = p.name || "";
+    $("ed-handle").value = p.handle || "";
+    $("ed-verified").checked = Boolean(p.verified);
+    $("ed-categories").value = Array.isArray(p.categories) ? p.categories.join(", ") : "";
+    $("ed-badge").value = p.badge || "";
+    $("ed-location").value = p.location || "";
+    $("ed-bio").value = p.bio || "";
+    $("ed-avatar").value = p.avatar || "";
+    $("ed-theme").value = cfg.theme || "rose-taphub";
+    $("ed-show-edit").checked = cfg.showEditButton !== false;
+
+    $("ed-phone").value = qc.phone || "";
+    $("ed-zalo").value = qc.zaloPhone || "";
+    $("ed-messenger").value = qc.messengerUrl || "";
+    $("ed-email").value = qc.email || "";
+
+    $("ed-drive-enabled").checked = drv.enabled !== false;
+    $("ed-drive-title").value = drv.title || "Kho Tài Liệu Học Tập (Google Drive)";
+    $("ed-drive-btn-text").value = drv.mainButtonText || "Mở Toàn Bộ Kho Drive";
+    $("ed-drive-main-url").value = drv.mainFolderUrl || "";
+    $("ed-drive-desc").value = drv.description || "";
+
+    $("ed-about-enabled").checked = Boolean(ab.enabled);
+    $("ed-about-title").value = ab.title || "Về mình";
+    $("ed-about-tags").value = Array.isArray(ab.tags) ? ab.tags.join(", ") : "";
+    $("ed-about-note").value = ab.note || "";
+
+    draftDriveItems = cloneData(drv.items || []);
+    draftLinks = cloneData(cfg.links || []);
+    renderEditorDriveItems();
+    renderEditorLinks();
+    $("editor-dialog").showModal();
+  }
+
+  function createFieldInput(labelText, type, value, placeholder, onInput) {
+    const label = document.createElement("label");
+    label.className = "field";
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    const input = document.createElement("input");
+    input.type = type;
+    input.value = value || "";
+    input.placeholder = placeholder || "";
+    input.addEventListener("input", () => onInput(input.value));
+    label.appendChild(span);
+    label.appendChild(input);
+    return label;
+  }
+
+  function renderEditorDriveItems() {
+    const container = $("ed-drive-items-container");
+    container.replaceChildren();
+
+    draftDriveItems.forEach((doc, idx) => {
+      const card = document.createElement("div");
+      card.className = "ed-link-item";
+
+      const top = document.createElement("div");
+      top.className = "ed-link-top";
+
+      const select = document.createElement("select");
+      Object.entries(DOC_TYPES).forEach(([key, meta]) => {
+        const opt = document.createElement("option");
+        opt.value = key;
+        opt.textContent = `${meta.label} — ${meta.name}`;
+        if (doc.type === key) opt.selected = true;
+        select.appendChild(opt);
+      });
+      select.addEventListener("change", () => {
+        draftDriveItems[idx].type = select.value;
+      });
+
+      const controls = document.createElement("div");
+      controls.className = "ed-link-controls";
+
+      const btnUp = document.createElement("button");
+      btnUp.type = "button";
+      btnUp.className = "mini-btn";
+      btnUp.textContent = "↑";
+      btnUp.disabled = idx === 0;
+      btnUp.addEventListener("click", () => {
+        [draftDriveItems[idx - 1], draftDriveItems[idx]] = [draftDriveItems[idx], draftDriveItems[idx - 1]];
+        renderEditorDriveItems();
+      });
+
+      const btnDown = document.createElement("button");
+      btnDown.type = "button";
+      btnDown.className = "mini-btn";
+      btnDown.textContent = "↓";
+      btnDown.disabled = idx === draftDriveItems.length - 1;
+      btnDown.addEventListener("click", () => {
+        [draftDriveItems[idx + 1], draftDriveItems[idx]] = [draftDriveItems[idx], draftDriveItems[idx + 1]];
+        renderEditorDriveItems();
+      });
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "mini-btn del";
+      btnDel.textContent = "Xóa";
+      btnDel.addEventListener("click", () => {
+        draftDriveItems.splice(idx, 1);
+        renderEditorDriveItems();
+      });
+
+      controls.appendChild(btnUp);
+      controls.appendChild(btnDown);
+      controls.appendChild(btnDel);
+      top.appendChild(select);
+      top.appendChild(controls);
+
+      const grid = document.createElement("div");
+      grid.className = "field-grid-2";
+      grid.appendChild(
+        createFieldInput("Tên tài liệu / Thư mục", "text", doc.title, "Ví dụ: Đề cương Kinh tế vi mô", (v) => {
+          draftDriveItems[idx].title = v;
+        })
+      );
+      grid.appendChild(
+        createFieldInput("Môn học / Nhãn", "text", doc.subject, "Ví dụ: Toán cao cấp", (v) => {
+          draftDriveItems[idx].subject = v;
+        })
+      );
+
+      card.appendChild(top);
+      card.appendChild(grid);
+      card.appendChild(
+        createFieldInput("Mô tả ngắn", "text", doc.description, "Slide + bài tập có đáp án...", (v) => {
+          draftDriveItems[idx].description = v;
+        })
+      );
+      card.appendChild(
+        createFieldInput("Link Google Drive", "url", doc.url, "https://drive.google.com/...", (v) => {
+          draftDriveItems[idx].url = v;
+        })
+      );
+      container.appendChild(card);
+    });
+  }
+
+  function renderEditorLinks() {
+    const container = $("ed-links-container");
+    container.replaceChildren();
+
+    draftLinks.forEach((lnk, idx) => {
+      const card = document.createElement("div");
+      card.className = "ed-link-item";
+
+      const top = document.createElement("div");
+      top.className = "ed-link-top";
+
+      const select = document.createElement("select");
+      Object.entries(PLATFORM_LABELS).forEach(([key, label]) => {
+        const opt = document.createElement("option");
+        opt.value = key;
+        opt.textContent = label;
+        if (lnk.platform === key) opt.selected = true;
+        select.appendChild(opt);
+      });
+      select.addEventListener("change", () => {
+        draftLinks[idx].platform = select.value;
+      });
+
+      const controls = document.createElement("div");
+      controls.className = "ed-link-controls";
+
+      const hlLabel = document.createElement("label");
+      hlLabel.className = "checkbox-field";
+      const hlCheck = document.createElement("input");
+      hlCheck.type = "checkbox";
+      hlCheck.checked = Boolean(lnk.highlight);
+      hlCheck.addEventListener("change", () => {
+        draftLinks[idx].highlight = hlCheck.checked;
+      });
+      hlLabel.appendChild(hlCheck);
+      hlLabel.appendChild(document.createTextNode("Nổi bật"));
+
+      const btnUp = document.createElement("button");
+      btnUp.type = "button";
+      btnUp.className = "mini-btn";
+      btnUp.textContent = "↑";
+      btnUp.disabled = idx === 0;
+      btnUp.addEventListener("click", () => {
+        [draftLinks[idx - 1], draftLinks[idx]] = [draftLinks[idx], draftLinks[idx - 1]];
+        renderEditorLinks();
+      });
+
+      const btnDown = document.createElement("button");
+      btnDown.type = "button";
+      btnDown.className = "mini-btn";
+      btnDown.textContent = "↓";
+      btnDown.disabled = idx === draftLinks.length - 1;
+      btnDown.addEventListener("click", () => {
+        [draftLinks[idx + 1], draftLinks[idx]] = [draftLinks[idx], draftLinks[idx + 1]];
+        renderEditorLinks();
+      });
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "mini-btn del";
+      btnDel.textContent = "Xóa";
+      btnDel.addEventListener("click", () => {
+        draftLinks.splice(idx, 1);
+        renderEditorLinks();
+      });
+
+      controls.appendChild(hlLabel);
+      controls.appendChild(btnUp);
+      controls.appendChild(btnDown);
+      controls.appendChild(btnDel);
+
+      top.appendChild(select);
+      top.appendChild(controls);
+
+      const grid = document.createElement("div");
+      grid.className = "field-grid-2";
+      grid.appendChild(
+        createFieldInput("Tiêu đề nút", "text", lnk.title, "Ví dụ: Kênh TikTok của mình", (v) => {
+          draftLinks[idx].title = v;
+        })
+      );
+      grid.appendChild(
+        createFieldInput("Mô tả ngắn", "text", lnk.subtitle, "Xem video & follow mình nhé", (v) => {
+          draftLinks[idx].subtitle = v;
+        })
+      );
+
+      card.appendChild(top);
+      card.appendChild(grid);
+      card.appendChild(
+        createFieldInput("Đường dẫn (URL)", "url", lnk.url, "https://...", (v) => {
+          draftLinks[idx].url = v;
+        })
+      );
+      container.appendChild(card);
+    });
+  }
+
+  function collectEditorConfig() {
+    const tags = $("ed-about-tags")
+      .value.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const selectedTheme = $("ed-theme").value;
+    const customStyle = cloneData(activeConfig.customStyle || {});
+    if (selectedTheme !== activeConfig.theme) {
+      customStyle.useCustomColors = false;
+    }
+
+    const cats = $("ed-categories")
+      .value.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    return {
+      theme: selectedTheme,
+      customStyle,
+      showEditButton: $("ed-show-edit").checked,
+      profile: {
+        name: $("ed-name").value.trim() || "Tên Của Bạn",
+        handle: $("ed-handle").value.trim(),
+        verified: $("ed-verified").checked,
+        categories: cats,
+        badge: $("ed-badge").value.trim(),
+        bio: $("ed-bio").value.trim(),
+        location: $("ed-location").value.trim(),
+        avatar: $("ed-avatar").value.trim(),
+      },
+      quickContacts: {
+        phone: $("ed-phone").value.trim(),
+        zaloPhone: $("ed-zalo").value.trim(),
+        messengerUrl: $("ed-messenger").value.trim(),
+        email: $("ed-email").value.trim(),
+      },
+      driveLibrary: {
+        enabled: $("ed-drive-enabled").checked,
+        title: $("ed-drive-title").value.trim() || "Kho Tài Liệu Học Tập (Google Drive)",
+        description: $("ed-drive-desc").value.trim(),
+        mainFolderUrl: $("ed-drive-main-url").value.trim(),
+        mainButtonText: $("ed-drive-btn-text").value.trim() || "Mở Toàn Bộ Kho Drive",
+        items: cloneData(draftDriveItems),
+      },
+      music: cloneData(activeConfig.music || {}),
+      showcase: cloneData(activeConfig.showcase || { enabled: true, title: "Sản phẩm & Gợi ý nổi bật", items: [] }),
+      links: cloneData(draftLinks),
+      about: {
+        enabled: $("ed-about-enabled").checked,
+        title: $("ed-about-title").value.trim() || "Về mình",
+        tags,
+        note: $("ed-about-note").value.trim(),
+      },
+    };
+  }
+
+  function applyEditorToPreview() {
+    activeConfig = collectEditorConfig();
+    persistPreviewConfig();
+    renderAll();
+    showToast("Đã cập nhật giao diện xem trước!");
+  }
+
+  function serializeConfigFile(cfg) {
+    return (
+      "/**\n" +
+      " * CẤU HÌNH TRANG BIO LINK CÁ NHÂN & KHO TÀI LIỆU DRIVE (DỰ ÁN 3)\n" +
+      " * Chép đè file này vào thư mục DU_AN_3 rồi đẩy lên GitHub Pages.\n" +
+      " */\n" +
+      "window.PROFILE_CONFIG = " +
+      JSON.stringify(cfg, null, 2) +
+      ";\n"
+    );
+  }
+
+  function downloadConfigFile() {
+    const content = serializeConfigFile(activeConfig);
+    const blob = new Blob([content], { type: "application/javascript;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "profile-config.js";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    showToast("Đã tải file profile-config.js mới!");
+  }
+
+  function resizeImageToDataUrl(file, maxSize, cropSquare, quality, callback) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        if (cropSquare) {
+          canvas.width = maxSize;
+          canvas.height = maxSize;
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, maxSize, maxSize);
+        } else {
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        }
+        callback(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleAvatarFileSelect(file) {
+    resizeImageToDataUrl(file, 320, true, 0.86, (dataUrl) => {
+      $("ed-avatar").value = dataUrl;
+      showToast("Đã nạp ảnh đại diện (tự cắt vuông & nén nhẹ)!");
+    });
+  }
+
+  // -------------------------------------------------------------------
+  // Hộp thoại Chèn Ảnh Đại Diện & Ảnh Nền Nhanh
+  // -------------------------------------------------------------------
+  function refreshMediaDialogPreview() {
+    const avUrl = (activeConfig.profile && activeConfig.profile.avatar) || "";
+    const avImg = $("md-avatar-preview");
+    const avEmpty = $("md-avatar-empty");
+    avEmpty.textContent = getInitials(activeConfig.profile && activeConfig.profile.name);
+    if (avUrl.trim()) {
+      avImg.src = avUrl.trim();
+      avImg.classList.remove("hidden");
+      avEmpty.classList.add("hidden");
+    } else {
+      avImg.classList.add("hidden");
+      avEmpty.classList.remove("hidden");
+    }
+  }
+
+  function openMediaDialog() {
+    const p = activeConfig.profile || {};
+    const cs = activeConfig.customStyle || {};
+    $("md-avatar-url").value = p.avatar || "";
+    $("md-bg-url").value = cs.bgImage || "";
+    $("md-bg-overlay").value = String(cs.bgOverlay ?? 55);
+    $("md-bg-overlay-val").textContent = String(cs.bgOverlay ?? 55);
+    $("md-bg-blur").value = String(cs.bgBlur ?? 2);
+    $("md-bg-blur-val").textContent = String(cs.bgBlur ?? 2);
+    refreshMediaDialogPreview();
+    $("media-dialog").showModal();
+  }
+
+  function syncMediaDialogToConfig() {
+    if (!activeConfig.profile) activeConfig.profile = {};
+    if (!activeConfig.customStyle) activeConfig.customStyle = {};
+    activeConfig.profile.avatar = $("md-avatar-url").value.trim();
+    activeConfig.customStyle.bgImage = $("md-bg-url").value.trim();
+    activeConfig.customStyle.bgOverlay = Number($("md-bg-overlay").value);
+    activeConfig.customStyle.bgBlur = Number($("md-bg-blur").value);
+    $("md-bg-overlay-val").textContent = $("md-bg-overlay").value;
+    $("md-bg-blur-val").textContent = $("md-bg-blur").value;
+    refreshMediaDialogPreview();
+    persistPreviewConfig();
+    renderAll();
+  }
+
+  // -------------------------------------------------------------------
+  // Hộp thoại Cài Bài Hát (MP3 từ máy hoặc Link nhạc)
+  // -------------------------------------------------------------------
+  function floatToInt16(floatArr) {
+    const out = new Int16Array(floatArr.length);
+    for (let i = 0; i < floatArr.length; i += 1) {
+      const s = Math.max(-1, Math.min(1, floatArr[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return out;
+  }
+
+  async function convertArrayBufferToMp3Blob(arrayBuffer) {
+    if (typeof window.lamejs === "undefined" || !window.lamejs.Mp3Encoder) {
+      throw new Error("Bộ chuyển MP3 chưa tải xong hoặc đang offline. Bạn vẫn có thể phát trực tiếp file .mp4 nhé!");
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      throw new Error("Trình duyệt không hỗ trợ giải mã âm thanh Web Audio.");
+    }
+    const ctx = new AudioCtx();
+    let decoded;
+    try {
+      decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    } finally {
+      if (ctx.close) ctx.close().catch(() => {});
+    }
+
+    const channels = Math.min(2, Math.max(1, decoded.numberOfChannels));
+    let bufferToEncode = decoded;
+    if (![32000, 44100, 48000].includes(decoded.sampleRate)) {
+      const offline = new OfflineAudioContext(channels, Math.ceil(decoded.duration * 44100), 44100);
+      const srcNode = offline.createBufferSource();
+      srcNode.buffer = decoded;
+      srcNode.connect(offline.destination);
+      srcNode.start(0);
+      bufferToEncode = await offline.startRendering();
+    }
+
+    const enc = new window.lamejs.Mp3Encoder(channels, bufferToEncode.sampleRate, 128);
+    const left = floatToInt16(bufferToEncode.getChannelData(0));
+    const right = channels === 2 ? floatToInt16(bufferToEncode.getChannelData(1)) : null;
+
+    const chunks = [];
+    const blockSize = 1152;
+    for (let i = 0; i < left.length; i += blockSize) {
+      const lChunk = left.subarray(i, i + blockSize);
+      const buf = right
+        ? enc.encodeBuffer(lChunk, right.subarray(i, i + blockSize))
+        : enc.encodeBuffer(lChunk);
+      if (buf.length > 0) chunks.push(new Uint8Array(buf));
+    }
+    const tail = enc.flush();
+    if (tail.length > 0) chunks.push(new Uint8Array(tail));
+
+    return new Blob(chunks, { type: "audio/mpeg" });
+  }
+
+  function setDialogMusicPreview(audioUrl, downloadableMp3 = false, mp3FileName = "nhac.mp3") {
+    const box = $("mu-preview-box");
+    const audio = $("mu-preview-audio");
+    const dlBtn = $("btn-mu-download-mp3");
+    if (!audioUrl) {
+      audio.pause();
+      audio.removeAttribute("src");
+      box.classList.add("hidden");
+      dlBtn.classList.add("hidden");
+      return;
+    }
+    audio.src = audioUrl;
+    box.classList.remove("hidden");
+    dlBtn.classList.toggle("hidden", !downloadableMp3);
+    if (downloadableMp3) {
+      dlBtn.href = audioUrl;
+      dlBtn.download = mp3FileName;
+    }
+  }
+
+  function updateMusicSourceHint() {
+    const val = $("mu-src").value.trim();
+    const hint = $("mu-source-hint");
+    if (!val) {
+      hint.textContent = "Mẹo: Chọn file .mp4 / .mp3 từ máy (có thể bấm '🔄 Đổi MP4 → MP3'), điền tên file cạnh index.html (nhac.mp3), hoặc dán link YouTube / Spotify / SoundCloud.";
+      return;
+    }
+    const useTemp = localTempAudioUrl && localTempAudioName && val === localTempAudioName;
+    const parsed = parseMusicSource(useTemp ? localTempAudioUrl : val);
+    if (parsed.mode === "embed") {
+      hint.textContent = `✓ Đã nhận diện link ${parsed.provider} — sẽ tự hiện khung phát nhạc ngay trên trang Bio!`;
+    } else if (parsed.mode === "unsupported") {
+      hint.textContent = `⚠ ${parsed.message}`;
+    } else if (parsed.mode === "audio") {
+      if (val.startsWith("data:")) {
+        hint.textContent = "✓ File nhạc MP3 đã nhúng sẵn (bấm '💾 Lưu & Tải file' để lưu vĩnh viễn).";
+      } else if (useTemp) {
+        hint.textContent = `ℹ Đang phát xem thử "${val}". Bấm '⬇ Tải file .MP3' hoặc chép "${val}" vào cùng thư mục DU_AN_3 khi đưa lên GitHub Pages.`;
+      } else {
+        hint.textContent = "✓ Nguồn âm thanh trực tiếp — hỗ trợ Nghe lại & Lưu trên Bio.";
+      }
+    } else {
+      hint.textContent = "⚠ Đường dẫn chưa hợp lệ — hãy dùng tên file (.mp3/.wav/.m4a/.mp4) hoặc link https://...";
+    }
+  }
+
+  function openMusicDialog() {
+    const mu = activeConfig.music || {};
+    $("mu-enabled").checked = Boolean(mu.enabled);
+    $("mu-title").value = mu.title || "";
+    $("mu-artist").value = mu.artist || "";
+    $("mu-src").value = mu.src || "";
+    $("mu-loop").checked = mu.loop !== false;
+    $("mu-autoplay").checked = Boolean(mu.autoplayOnInteract);
+    $("mu-allow-dl").checked = Boolean(mu.allowDownload);
+
+    const previewUrl = localTempAudioUrl && localTempAudioName && mu.src === localTempAudioName
+      ? localTempAudioUrl
+      : sanitizeAudioSrc(mu.src);
+    const parsed = parseMusicSource(previewUrl);
+    if (parsed.mode === "audio") {
+      const isMp3 = /\.mp3(\?|$)/i.test(mu.src || "") || (mu.src || "").startsWith("data:audio/mpeg");
+      setDialogMusicPreview(parsed.audioUrl, isMp3 || Boolean(previewMp3BlobUrl), `${(mu.title || "nhac").trim()}.mp3`);
+    } else {
+      setDialogMusicPreview("");
+    }
+    updateMusicSourceHint();
+    $("music-dialog").showModal();
+  }
+
+  function applyMp3BlobToMusicDialog(mp3Blob, mp3Name) {
+    if (previewMp3BlobUrl) URL.revokeObjectURL(previewMp3BlobUrl);
+    previewMp3BlobUrl = URL.createObjectURL(mp3Blob);
+
+    if (localTempAudioUrl) {
+      URL.revokeObjectURL(localTempAudioUrl);
+      localTempAudioUrl = null;
+      localTempAudioName = "";
+    }
+
+    const maxEmbedBytes = 2.5 * 1024 * 1024;
+    if (mp3Blob.size <= maxEmbedBytes) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        $("mu-src").value = dataUrl;
+        setDialogMusicPreview(dataUrl, true, mp3Name);
+        updateMusicSourceHint();
+        showToast(`Đã chuyển sang MP3 (${(mp3Blob.size / 1024).toFixed(0)} KB)!`);
+      };
+      reader.readAsDataURL(mp3Blob);
+    } else {
+      localTempAudioUrl = previewMp3BlobUrl;
+      localTempAudioName = mp3Name;
+      $("mu-src").value = mp3Name;
+      setDialogMusicPreview(previewMp3BlobUrl, true, mp3Name);
+      updateMusicSourceHint();
+      showToast(`Đã chuyển sang MP3 (${(mp3Blob.size / 1048576).toFixed(1)} MB) — bấm '⬇ Tải file .MP3' để lưu về máy!`);
+    }
+  }
+
+  function handleMusicFileSelect(file) {
+    if (!file) return;
+    lastPickedMediaFile = file;
+    const baseName = file.name.replace(/\.[^.]+$/, "");
+    if (!$("mu-title").value.trim()) {
+      $("mu-title").value = baseName;
+    }
+    $("mu-enabled").checked = true;
+
+    if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+      URL.revokeObjectURL(localTempAudioUrl);
+    }
+    localTempAudioUrl = null;
+    localTempAudioName = "";
+
+    const isMp4OrVideo = /\.(mp4|webm|mov|m4a|wav)$/i.test(file.name) || (file.type || "").startsWith("video/");
+    const maxEmbedBytes = 2.5 * 1024 * 1024;
+
+    if (!isMp4OrVideo && file.size <= maxEmbedBytes) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        $("mu-src").value = dataUrl;
+        setDialogMusicPreview(dataUrl, true, `${baseName}.mp3`);
+        updateMusicSourceHint();
+        showToast(`Đã nạp file "${file.name}"!`);
+      };
+      reader.readAsDataURL(file);
+    } else {
+      localTempAudioUrl = URL.createObjectURL(file);
+      localTempAudioName = file.name;
+      $("mu-src").value = file.name;
+      setDialogMusicPreview(localTempAudioUrl, false, `${baseName}.mp3`);
+      updateMusicSourceHint();
+      if (isMp4OrVideo) {
+        showToast(`Đã nạp "${file.name}". Bấm '🔄 Đổi MP4 → MP3' nếu muốn chuyển sang MP3!`);
+      } else {
+        showToast(`Đang phát thử "${file.name}" (${(file.size / 1048576).toFixed(1)} MB).`);
+      }
+    }
+  }
+
+  async function convertCurrentSourceToMp3() {
+    const btn = $("btn-mu-convert-mp3");
+    const srcVal = $("mu-src").value.trim();
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang chuyển MP3...";
+
+    try {
+      let ab = null;
+      let outBaseName = ($("mu-title").value.trim() || "nhac_chuyen_doi").replace(/[^\w\s-]/g, "").trim() || "nhac_chuyen_doi";
+
+      if (lastPickedMediaFile && (!srcVal || srcVal === localTempAudioName || srcVal === lastPickedMediaFile.name)) {
+        ab = await lastPickedMediaFile.arrayBuffer();
+        outBaseName = lastPickedMediaFile.name.replace(/\.[^.]+$/, "") || outBaseName;
+      } else if (/^https?:\/\//i.test(srcVal)) {
+        const parsed = parseMusicSource(srcVal);
+        if (parsed.mode === "embed" || parsed.mode === "unsupported") {
+          throw new Error(
+            "Link trang web (TikTok/YouTube/Spotify) không cho phép trình duyệt tự tải sang MP3 trực tiếp. Hãy tải file .mp4 về máy rồi chọn bằng nút '📁 Chọn file MP4' để đổi sang MP3!"
+          );
+        }
+        const resp = await fetch(srcVal);
+        if (!resp.ok) throw new Error(`Không tải được link (${resp.status}).`);
+        ab = await resp.arrayBuffer();
+      } else {
+        throw new Error("Hãy chọn 1 file MP4/âm thanh từ máy hoặc dán link file .mp4 trực tiếp trước.");
+      }
+
+      const mp3Blob = await convertArrayBufferToMp3Blob(ab);
+      applyMp3BlobToMusicDialog(mp3Blob, `${outBaseName}.mp3`);
+    } catch (err) {
+      showToast(err && err.message ? err.message : "Không chuyển sang MP3 được.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // Thêm / Sửa / Xóa Nhanh trực tiếp ngoài màn hình
+  // -------------------------------------------------------------------
+  function openQuickLinkDialog(index = -1) {
+    editingLinkIndex = index;
+    const isEdit = index >= 0 && Array.isArray(activeConfig.links) && activeConfig.links[index];
+    const item = isEdit
+      ? activeConfig.links[index]
+      : { platform: "tiktok", title: "", subtitle: "", url: "https://", highlight: false };
+
+    $("quick-link-title").textContent = isEdit ? "✏️ Sửa liên kết" : "➕ Thêm liên kết mới";
+    $("ql-platform").value = PLATFORM_LABELS[item.platform] ? item.platform : "website";
+    $("ql-title").value = item.title || "";
+    $("ql-subtitle").value = item.subtitle || "";
+    $("ql-url").value = item.url || "https://";
+    $("ql-highlight").checked = Boolean(item.highlight);
+    $("quick-link-dialog").showModal();
+  }
+
+  function openQuickDriveDialog(index = -1) {
+    editingDriveIndex = index;
+    const items = (activeConfig.driveLibrary && activeConfig.driveLibrary.items) || [];
+    const isEdit = index >= 0 && items[index];
+    const item = isEdit
+      ? items[index]
+      : { type: "folder", subject: "", title: "", description: "", url: "https://drive.google.com/" };
+
+    $("quick-drive-title").textContent = isEdit ? "✏️ Sửa tài liệu Drive" : "➕ Thêm tài liệu Drive mới";
+    $("qd-type").value = DOC_TYPES[item.type] ? item.type : "folder";
+    $("qd-subject").value = item.subject || "";
+    $("qd-title").value = item.title || "";
+    $("qd-desc").value = item.description || "";
+    $("qd-url").value = item.url || "https://drive.google.com/";
+    $("quick-drive-dialog").showModal();
+  }
+
+  function openQuickShowcaseDialog(index = -1) {
+    editingShowcaseIndex = index;
+    const items = (activeConfig.showcase && activeConfig.showcase.items) || [];
+    const isEdit = index >= 0 && items[index];
+    const item = isEdit
+      ? items[index]
+      : { img: "", badge: "TikTok", price: "", title: "", url: "https://", video: "", hot: false };
+
+    $("quick-showcase-title").textContent = isEdit ? "✏️ Sửa thẻ gợi ý" : "➕ Thêm thẻ gợi ý (Lưới 2 cột)";
+    $("qs-img").value = item.img || "";
+    $("qs-badge").value = item.badge || "";
+    $("qs-price").value = item.price || "";
+    $("qs-title").value = item.title || "";
+    $("qs-url").value = item.url || "https://";
+    $("qs-video").value = item.video || "";
+    $("qs-hot").checked = Boolean(item.hot);
+    $("quick-showcase-dialog").showModal();
+  }
+
+  function openConfirmDelete(itemLabel, onConfirm) {
+    $("confirm-delete-message").textContent = `Bạn có chắc muốn xóa "${itemLabel}" không?`;
+    pendingDeleteAction = onConfirm;
+    $("confirm-delete-dialog").showModal();
+  }
+
+  function bindEvents() {
+    $("btn-share-top").addEventListener("click", openShareModal);
+    $("btn-copy-page-link").addEventListener("click", () => {
+      copyText(window.location.href.split("?")[0], "Đã copy link trang Bio!");
+    });
+    $("btn-save-vcard").addEventListener("click", downloadVCard);
+
+    $("btn-open-theme").addEventListener("click", openThemeDialog);
+    $("btn-open-music").addEventListener("click", openMusicDialog);
+    $("btn-edit-avatar").addEventListener("click", openMediaDialog);
+    $("btn-music-edit-inline").addEventListener("click", openMusicDialog);
+    $("btn-music-edit-embed").addEventListener("click", openMusicDialog);
+    $("btn-music-empty-add").addEventListener("click", openMusicDialog);
+    $("btn-save-top").addEventListener("click", downloadConfigFile);
+    $("btn-open-editor").addEventListener("click", openEditor);
+    $("btn-quick-add-link").addEventListener("click", () => openQuickLinkDialog(-1));
+    $("btn-quick-add-drive").addEventListener("click", () => openQuickDriveDialog(-1));
+    $("btn-quick-add-showcase").addEventListener("click", () => openQuickShowcaseDialog(-1));
+
+    // Sticky mini bar khi cuộn trang
+    window.addEventListener("scroll", () => {
+      const bar = $("sticky-bio-bar");
+      if (bar) bar.classList.toggle("stuck", window.scrollY > 230);
+    }, { passive: true });
+
+    $("qs-img-file").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      resizeImageToDataUrl(file, 480, true, 0.84, (dataUrl) => {
+        $("qs-img").value = dataUrl;
+        showToast("Đã nạp ảnh thẻ!");
+      });
+    });
+
+    function saveQuickShowcase(alsoDownloadFile) {
+      const titleVal = $("qs-title").value.trim();
+      const urlVal = $("qs-url").value.trim();
+      if (!titleVal || !urlVal) {
+        showToast("Vui lòng nhập Tên sản phẩm/gợi ý và Link.");
+        return;
+      }
+      if (!activeConfig.showcase) {
+        activeConfig.showcase = { enabled: true, title: "Sản phẩm & Gợi ý nổi bật", items: [] };
+      }
+      if (!Array.isArray(activeConfig.showcase.items)) {
+        activeConfig.showcase.items = [];
+      }
+      const existing = activeConfig.showcase.items[editingShowcaseIndex];
+      const entry = {
+        id: editingShowcaseIndex >= 0 && existing ? existing.id : "sc-" + Date.now(),
+        img: $("qs-img").value.trim(),
+        badge: $("qs-badge").value.trim(),
+        price: $("qs-price").value.trim(),
+        title: titleVal,
+        url: urlVal,
+        video: $("qs-video").value.trim(),
+        hot: $("qs-hot").checked,
+      };
+      if (editingShowcaseIndex >= 0 && existing) {
+        activeConfig.showcase.items[editingShowcaseIndex] = entry;
+      } else {
+        activeConfig.showcase.items.push(entry);
+      }
+      persistPreviewConfig();
+      renderAll();
+      $("quick-showcase-dialog").close();
+      if (alsoDownloadFile) {
+        downloadConfigFile();
+      } else {
+        showToast(editingShowcaseIndex >= 0 ? "Đã cập nhật thẻ!" : "Đã thêm thẻ mới vào lưới 2 cột!");
+      }
+    }
+
+    $("quick-showcase-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      saveQuickShowcase(false);
+    });
+    $("btn-qs-save-download").addEventListener("click", () => saveQuickShowcase(true));
+
+    // Trình phát MP3
+    const audioEl = $("bio-audio-el");
+    const playerCard = $("music-player-card");
+    const playBtn = $("btn-music-play");
+    const seekEl = $("music-seek");
+    const timeEl = $("music-time-display");
+
+    const toggleBioAudio = () => {
+      if (!audioEl.src) return;
+      if (audioEl.paused) {
+        audioEl.play().catch(() => showToast("Không phát được file nhạc — hãy kiểm tra lại link hoặc file MP3."));
+      } else {
+        audioEl.pause();
+      }
+    };
+
+    playBtn.addEventListener("click", toggleBioAudio);
+    $("floating-music-disc").addEventListener("click", toggleBioAudio);
+    $("btn-music-replay").addEventListener("click", () => {
+      if (!audioEl.src) return;
+      audioEl.currentTime = 0;
+      audioEl.play().catch(() => showToast("Không phát được file nhạc."));
+      showToast("Đang phát lại từ đầu!");
+    });
+    audioEl.addEventListener("play", () => {
+      playBtn.textContent = "⏸";
+      playerCard.classList.add("is-playing");
+      $("floating-music-disc").classList.add("is-playing");
+    });
+    audioEl.addEventListener("pause", () => {
+      playBtn.textContent = "▶";
+      playerCard.classList.remove("is-playing");
+      $("floating-music-disc").classList.remove("is-playing");
+    });
+    audioEl.addEventListener("ended", () => {
+      playBtn.textContent = "▶";
+      playerCard.classList.remove("is-playing");
+      $("floating-music-disc").classList.remove("is-playing");
+    });
+    audioEl.addEventListener("loadedmetadata", () => {
+      timeEl.textContent = `${formatAudioTime(0)} / ${formatAudioTime(audioEl.duration)}`;
+    });
+    audioEl.addEventListener("timeupdate", () => {
+      if (audioEl.duration > 0) {
+        seekEl.value = String(Math.round((audioEl.currentTime / audioEl.duration) * 100));
+        timeEl.textContent = `${formatAudioTime(audioEl.currentTime)} / ${formatAudioTime(audioEl.duration)}`;
+      }
+    });
+    audioEl.addEventListener("error", () => {
+      if (activeConfig.music && activeConfig.music.enabled) {
+        showToast("Không tải được file nhạc — hãy kiểm tra lại đường dẫn MP3 hoặc chọn lại file.");
+      }
+    });
+    seekEl.addEventListener("input", () => {
+      if (audioEl.duration > 0) {
+        audioEl.currentTime = (Number(seekEl.value) / 100) * audioEl.duration;
+      }
+    });
+
+    // Hộp thoại Chèn Ảnh Đại Diện & Ảnh Nền
+    $("md-avatar-file").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      resizeImageToDataUrl(file, 320, true, 0.86, (dataUrl) => {
+        $("md-avatar-url").value = dataUrl;
+        syncMediaDialogToConfig();
+        showToast("Đã cập nhật ảnh đại diện!");
+      });
+    });
+    $("md-bg-file").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      resizeImageToDataUrl(file, 1440, false, 0.82, (dataUrl) => {
+        $("md-bg-url").value = dataUrl;
+        syncMediaDialogToConfig();
+        showToast("Đã cập nhật ảnh nền!");
+      });
+    });
+    $("btn-md-clear-avatar").addEventListener("click", () => {
+      $("md-avatar-url").value = "";
+      syncMediaDialogToConfig();
+      showToast("Đã xóa ảnh đại diện!");
+    });
+    $("btn-md-clear-bg").addEventListener("click", () => {
+      $("md-bg-url").value = "";
+      syncMediaDialogToConfig();
+      showToast("Đã bỏ ảnh nền!");
+    });
+    ["md-avatar-url", "md-bg-url", "md-bg-overlay", "md-bg-blur"].forEach((id) => {
+      $(id).addEventListener("input", syncMediaDialogToConfig);
+    });
+    $("btn-md-save-config").addEventListener("click", downloadConfigFile);
+
+    // Hộp thoại Cài Bài Hát
+    $("mu-file").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      handleMusicFileSelect(file);
+    });
+    $("btn-mu-convert-mp3").addEventListener("click", convertCurrentSourceToMp3);
+    $("btn-mu-replay-preview").addEventListener("click", () => {
+      const pa = $("mu-preview-audio");
+      if (!pa.src) return;
+      pa.currentTime = 0;
+      pa.play().catch(() => {});
+    });
+    const previewAudioEl = $("mu-preview-audio");
+    previewAudioEl.addEventListener("play", () => $("mu-preview-box").classList.add("is-playing"));
+    previewAudioEl.addEventListener("pause", () => $("mu-preview-box").classList.remove("is-playing"));
+    previewAudioEl.addEventListener("ended", () => $("mu-preview-box").classList.remove("is-playing"));
+    $("mu-src").addEventListener("input", () => {
+      if (localTempAudioName && $("mu-src").value.trim() !== localTempAudioName) {
+        localTempAudioName = "";
+      }
+      updateMusicSourceHint();
+    });
+    $("btn-mu-clear").addEventListener("click", () => {
+      $("mu-src").value = "";
+      $("mu-enabled").checked = false;
+      lastPickedMediaFile = null;
+      localTempAudioName = "";
+      if (localTempAudioUrl) {
+        URL.revokeObjectURL(localTempAudioUrl);
+        localTempAudioUrl = null;
+      }
+      setDialogMusicPreview("");
+      updateMusicSourceHint();
+    });
+
+    function saveMusicFromDialog(alsoDownloadFile) {
+      const srcVal = $("mu-src").value.trim();
+      const parsed = parseMusicSource(
+        localTempAudioUrl && localTempAudioName && srcVal === localTempAudioName ? localTempAudioUrl : srcVal
+      );
+      if ($("mu-enabled").checked && parsed.mode === "unsupported") {
+        showToast(parsed.message);
+        return;
+      }
+      activeConfig.music = {
+        enabled: $("mu-enabled").checked && Boolean(srcVal),
+        title: $("mu-title").value.trim() || "Bài hát yêu thích",
+        artist: $("mu-artist").value.trim(),
+        src: srcVal,
+        loop: $("mu-loop").checked,
+        autoplayOnInteract: $("mu-autoplay").checked,
+        allowDownload: $("mu-allow-dl").checked,
+      };
+      persistPreviewConfig();
+      renderAll();
+      $("music-dialog").close();
+      if (alsoDownloadFile) {
+        downloadConfigFile();
+      } else {
+        showToast(activeConfig.music.enabled ? "Đã lưu bài hát lên trang Bio!" : "Đã tắt nhạc nền!");
+      }
+    }
+
+    $("music-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      saveMusicFromDialog(false);
+    });
+    $("btn-mu-save-download").addEventListener("click", () => saveMusicFromDialog(true));
+
+    function saveQuickLink(alsoDownloadFile) {
+      const titleVal = $("ql-title").value.trim();
+      const urlVal = $("ql-url").value.trim();
+      if (!titleVal || !urlVal) {
+        showToast("Vui lòng nhập Tiêu đề và Đường dẫn (URL).");
+        return;
+      }
+      const entry = {
+        id: editingLinkIndex >= 0 && activeConfig.links[editingLinkIndex]
+          ? activeConfig.links[editingLinkIndex].id
+          : "link-" + Date.now(),
+        platform: $("ql-platform").value,
+        title: titleVal,
+        subtitle: $("ql-subtitle").value.trim(),
+        url: urlVal,
+        highlight: $("ql-highlight").checked,
+      };
+      if (!Array.isArray(activeConfig.links)) activeConfig.links = [];
+      if (editingLinkIndex >= 0) {
+        activeConfig.links[editingLinkIndex] = entry;
+      } else {
+        activeConfig.links.push(entry);
+      }
+      persistPreviewConfig();
+      renderAll();
+      $("quick-link-dialog").close();
+      if (alsoDownloadFile) {
+        downloadConfigFile();
+      } else {
+        showToast(editingLinkIndex >= 0 ? "Đã cập nhật liên kết!" : "Đã thêm liên kết mới!");
+      }
+    }
+
+    $("quick-link-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      saveQuickLink(false);
+    });
+    $("btn-ql-save-download").addEventListener("click", () => saveQuickLink(true));
+
+    function saveQuickDrive(alsoDownloadFile) {
+      const titleVal = $("qd-title").value.trim();
+      const urlVal = $("qd-url").value.trim();
+      if (!titleVal || !urlVal) {
+        showToast("Vui lòng nhập Tên tài liệu và Link Google Drive.");
+        return;
+      }
+      if (!activeConfig.driveLibrary) {
+        activeConfig.driveLibrary = { enabled: true, items: [] };
+      }
+      if (!Array.isArray(activeConfig.driveLibrary.items)) {
+        activeConfig.driveLibrary.items = [];
+      }
+      const existing = activeConfig.driveLibrary.items[editingDriveIndex];
+      const entry = {
+        id: editingDriveIndex >= 0 && existing ? existing.id : "doc-" + Date.now(),
+        type: $("qd-type").value,
+        subject: $("qd-subject").value.trim(),
+        title: titleVal,
+        description: $("qd-desc").value.trim(),
+        url: urlVal,
+      };
+      if (editingDriveIndex >= 0 && existing) {
+        activeConfig.driveLibrary.items[editingDriveIndex] = entry;
+      } else {
+        activeConfig.driveLibrary.items.push(entry);
+      }
+      persistPreviewConfig();
+      renderAll();
+      $("quick-drive-dialog").close();
+      if (alsoDownloadFile) {
+        downloadConfigFile();
+      } else {
+        showToast(editingDriveIndex >= 0 ? "Đã cập nhật tài liệu!" : "Đã thêm tài liệu Drive mới!");
+      }
+    }
+
+    $("quick-drive-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      saveQuickDrive(false);
+    });
+    $("btn-qd-save-download").addEventListener("click", () => saveQuickDrive(true));
+
+    $("btn-confirm-delete").addEventListener("click", () => {
+      const fn = pendingDeleteAction;
+      pendingDeleteAction = null;
+      $("confirm-delete-dialog").close();
+      if (typeof fn === "function") fn();
+    });
+
+    $("btn-copy-drive-main").addEventListener("click", () => {
+      const url = sanitizeUrl(activeConfig.driveLibrary && activeConfig.driveLibrary.mainFolderUrl);
+      if (url) copyText(url, "Đã copy link kho tài liệu Google Drive!");
+    });
+
+    $("drive-search-input").addEventListener("input", (e) => {
+      driveSearchQuery = e.target.value || "";
+      renderDriveItems((activeConfig.driveLibrary && activeConfig.driveLibrary.items) || []);
+    });
+
+    [
+      "th-use-custom",
+      "th-accent-1",
+      "th-accent-2",
+      "th-bg-mode",
+      "th-custom-bg",
+      "th-radius",
+      "th-surface",
+      "th-font",
+      "th-bg-image",
+      "th-bg-overlay",
+      "th-bg-blur",
+    ].forEach((id) => {
+      $(id).addEventListener("input", syncThemeDialogToConfig);
+      $(id).addEventListener("change", syncThemeDialogToConfig);
+    });
+
+    $("th-bg-image-file").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      resizeImageToDataUrl(file, 1440, false, 0.82, (dataUrl) => {
+        $("th-bg-image").value = dataUrl;
+        syncThemeDialogToConfig();
+        showToast("Đã chèn ảnh nền trang Bio!");
+      });
+    });
+
+    $("btn-clear-bg-image").addEventListener("click", () => {
+      $("th-bg-image").value = "";
+      syncThemeDialogToConfig();
+      showToast("Đã bỏ ảnh nền!");
+    });
+
+    $("btn-theme-save-config").addEventListener("click", downloadConfigFile);
+
+    $("btn-copy-share-url").addEventListener("click", () => {
+      copyText(window.location.href.split("?")[0], "Đã copy link để gắn lên TikTok / FB / Zalo!");
+    });
+
+    $("btn-native-share").addEventListener("click", async () => {
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: activeConfig.profile.name || "Trang Bio Cá Nhân",
+            url: window.location.href.split("?")[0],
+          });
+        } catch (_err) {
+          // Người dùng hủy chia sẻ
+        }
+      }
+    });
+
+    document.querySelectorAll("[data-close-dialog]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = $(btn.getAttribute("data-close-dialog"));
+        if (target && target.open) target.close();
+      });
+    });
+
+    $("btn-add-drive-item").addEventListener("click", () => {
+      draftDriveItems.push({
+        id: "doc-" + Date.now(),
+        type: "folder",
+        title: "Thư mục tài liệu mới",
+        subject: "",
+        description: "",
+        url: "https://drive.google.com/",
+      });
+      renderEditorDriveItems();
+    });
+
+    $("btn-add-link").addEventListener("click", () => {
+      draftLinks.push({
+        id: "link-" + Date.now(),
+        platform: "website",
+        title: "Liên kết mới",
+        subtitle: "",
+        url: "https://",
+        highlight: false,
+      });
+      renderEditorLinks();
+    });
+
+    $("ed-avatar-file").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      handleAvatarFileSelect(file);
+    });
+
+    $("btn-apply-preview").addEventListener("click", () => {
+      applyEditorToPreview();
+      $("editor-dialog").close();
+    });
+
+    $("btn-copy-config").addEventListener("click", () => {
+      applyEditorToPreview();
+      copyText(serializeConfigFile(activeConfig), "Đã copy toàn bộ mã profile-config.js!");
+    });
+
+    $("btn-download-config").addEventListener("click", () => {
+      applyEditorToPreview();
+      downloadConfigFile();
+    });
+
+    $("btn-reset-default").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      activeConfig = cloneData(DEFAULT_CONFIG);
+      renderAll();
+      openEditor();
+      showToast("Đã khôi phục về mặc định!");
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        openEditor();
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    renderAll();
+    bindEvents();
+  });
+})();
