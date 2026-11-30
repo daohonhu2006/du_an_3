@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261130b">
+  <link rel="stylesheet" href="styles.css?v=20261130c">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -945,6 +945,27 @@
     </form>
   </dialog>
 
+  <!-- Hộp thoại Đồng Bộ Bản Nháp Từ Trình Duyệt Lên Web (?export=1) -->
+  <dialog id="export-sync-dialog" class="modal-dialog" aria-labelledby="export-sync-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 id="export-sync-title">📦 Đồng bộ giao diện sang link công khai</h3>
+          <p class="modal-sub">Tải cấu hình đang hiển thị trên máy bạn để đưa lên GitHub Pages cho mọi người thấy giống hệt bạn.</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="export-sync-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body quick-form-body">
+        <p id="export-sync-summary" class="modal-desc"></p>
+        <div class="quick-form-actions">
+          <button type="button" id="btn-export-sync-discard" class="secondary-btn">🔄 Xem đúng bản người ngoài</button>
+          <button type="button" id="btn-export-sync-copy" class="secondary-btn">📋 Copy mã config</button>
+          <button type="button" id="btn-export-sync-download" class="primary-btn">💾 Tải profile-config.js</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Đĩa nhạc xoay nổi góc màn hình kiểu TikTok -->
   <button type="button" id="floating-music-disc" class="floating-music-disc hidden" title="Bật / Tạm dừng nhạc nền" aria-label="Bật hoặc tạm dừng nhạc nền">
     <span class="floating-disc-inner">
@@ -958,7 +979,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261130b"></script>
-  <script src="app.js?v=20261130b"></script>
+  <script src="profile-config.js?v=20261130c"></script>
+  <script src="app.js?v=20261130c"></script>
 </body>
 </html>

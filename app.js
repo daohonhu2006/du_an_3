@@ -2058,21 +2058,26 @@
     );
   }
 
-  function downloadConfigFile() {
-    if (!requireOwnerMode()) return;
-    const content = serializeConfigFile(activeConfig);
+  function exportConfigBlobFile(cfgOverride = null) {
+    const content = serializeConfigFile(cfgOverride || activeConfig);
     const blob = new Blob([content], { type: "application/javascript;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "profile-config.js";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    const mu = activeConfig && activeConfig.music;
+    const cfg = cfgOverride || activeConfig;
+    const mu = cfg && cfg.music;
     if (mu && mu.enabled && localTempAudioName && mu.src === localTempAudioName) {
       showToast(`Đã tải profile-config.js! Nhớ chép thêm file "${localTempAudioName}" vào thư mục DU_AN_3 khi đẩy GitHub.`);
     } else {
       showToast("Đã tải file profile-config.js mới!");
     }
+  }
+
+  function downloadConfigFile() {
+    if (!requireOwnerMode()) return;
+    exportConfigBlobFile(activeConfig);
   }
 
   function resizeImageToDataUrl(file, maxSize, cropSquare, quality, callback) {
@@ -3015,6 +3020,33 @@
       }
     });
 
+    $("btn-export-sync-download").addEventListener("click", () => {
+      const cfg = cloneData(activeConfig);
+      cfg.showEditButton = false;
+      exportConfigBlobFile(cfg);
+    });
+
+    $("btn-export-sync-copy").addEventListener("click", () => {
+      const cfg = cloneData(activeConfig);
+      cfg.showEditButton = false;
+      copyText(serializeConfigFile(cfg), "Đã copy toàn bộ mã profile-config.js!");
+    });
+
+    $("btn-export-sync-discard").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+        URL.revokeObjectURL(localTempAudioUrl);
+      }
+      localTempAudioUrl = null;
+      localTempAudioName = "";
+      lastPickedMediaFile = null;
+      clearAudioBlobFromIdb();
+      activeConfig = cloneData(DEFAULT_CONFIG);
+      renderAll();
+      $("export-sync-dialog").close();
+      showToast("Đã bỏ bản lưu tạm — giờ màn hình của bạn giống hệt 100% người ngoài xem!");
+    });
+
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
         e.preventDefault();
@@ -3022,6 +3054,20 @@
         openEditor();
       }
     });
+  }
+
+  function promptExportSyncIfRequested() {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("export") !== "1") return false;
+    const hasLocalSaved = Boolean(localStorage.getItem(STORAGE_KEY));
+    const linkCount = Array.isArray(activeConfig.links) ? activeConfig.links.length : 0;
+    const itemCount = activeConfig.showcase && Array.isArray(activeConfig.showcase.items) ? activeConfig.showcase.items.length : 0;
+    const hasMusic = Boolean(activeConfig.music && activeConfig.music.enabled && activeConfig.music.src);
+    $("export-sync-summary").textContent = hasLocalSaved
+      ? `Đang có dữ liệu lưu trên trình duyệt này (Tên: "${(activeConfig.profile && activeConfig.profile.name) || ""}", ${linkCount} link, ${itemCount} thẻ bán hàng${hasMusic ? ", có nhạc nền" : ""}). Tải file profile-config.js về để cập nhật lên GitHub cho mọi người thấy giống bạn!`
+      : "Trình duyệt này chưa có chỉnh sửa riêng nào (đang hiển thị giống 100% bản công khai). Bạn vẫn có thể tải file profile-config.js hiện tại về nếu muốn.";
+    $("export-sync-dialog").showModal();
+    return true;
   }
 
   function promptOwnerUnlockIfRequested() {
@@ -3038,7 +3084,7 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
     restoreOwnerSession();
     const rawMusicSrc =
       activeConfig && activeConfig.music && typeof activeConfig.music.src === "string"
@@ -3047,7 +3093,9 @@
     idbPendingRestore = rawMusicSrc.startsWith(IDB_SRC_PREFIX);
     renderAll();
     bindEvents();
-    restoreAudioFromIdb();
-    promptOwnerUnlockIfRequested();
+    await restoreAudioFromIdb();
+    if (!promptExportSyncIfRequested()) {
+      promptOwnerUnlockIfRequested();
+    }
   });
 })();
