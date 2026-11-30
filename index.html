@@ -136,9 +136,6 @@
               </button>
               <input type="range" id="music-seek" class="music-seek" min="0" max="100" value="0" aria-label="Tua thời gian bài hát">
               <span id="music-time-display" class="music-time">00:00</span>
-              <a id="btn-music-download" class="music-icon-btn hidden" download="nhac_nen.mp3" title="Tải file MP3" aria-label="Tải file MP3">
-                ⬇
-              </a>
               <button type="button" id="btn-music-edit-inline" class="music-icon-btn hidden" title="Đổi bài hát" aria-label="Đổi bài hát">
                 ✏️
               </button>
@@ -808,25 +805,27 @@
           </label>
         </div>
 
+        <label class="field">
+          <span>Dán link bài hát (Link .mp4 / .mp3 trực tiếp hoặc YouTube / Spotify / SoundCloud)</span>
+          <div class="avatar-editor-row">
+            <input type="text" id="mu-src" class="grow" placeholder="https://.../video.mp4 hoặc link YouTube / Spotify / .mp3">
+            <button type="button" id="btn-mu-convert-mp3" class="primary-btn" title="Chuyển link/file MP4 sang MP3 rồi phát ngay trên Bio">
+              🔄 Chuyển MP3 &amp; Phát luôn
+            </button>
+            <button type="button" id="btn-mu-clear" class="mini-btn del" title="Xóa nguồn nhạc">✕</button>
+          </div>
+        </label>
+
         <div class="avatar-editor-row">
           <label class="secondary-btn file-btn grow">
-            📁 Chọn file MP4 / Âm thanh từ máy (.mp4, .mp3, .wav, .m4a)
+            📁 Hoặc chọn file .mp4 / .mp3 có sẵn trên máy
             <input type="file" id="mu-file" accept="audio/*,video/mp4,video/webm,.mp4,.mp3,.wav,.m4a,.ogg" hidden>
           </label>
-          <button type="button" id="btn-mu-convert-mp3" class="secondary-btn" title="Tách âm thanh từ MP4 / Link file trực tiếp sang MP3">
-            🔄 Đổi MP4 → MP3
-          </button>
-          <button type="button" id="btn-mu-clear" class="mini-btn del" title="Xóa nguồn nhạc">✕</button>
         </div>
-
-        <label class="field">
-          <span>Hoặc dán Link MP3 / Link file MP4 trực tiếp / Link YouTube, Spotify, SoundCloud</span>
-          <input type="text" id="mu-src" placeholder="nhac.mp3 hoặc https://.../video.mp4 hoặc link YouTube/Spotify">
-        </label>
 
         <p id="mu-source-hint" class="modal-hint left-hint"></p>
 
-        <!-- Khung nghe thử, nghe lại & tải MP3 vừa chọn/chuyển đổi -->
+        <!-- Khung nghe thử & nghe lại nhanh -->
         <div id="mu-preview-box" class="mu-preview-box hidden">
           <div class="mu-preview-row">
             <div class="mini-spinning-disc" id="mu-preview-disc" aria-hidden="true"></div>
@@ -834,7 +833,6 @@
           </div>
           <div class="music-preview-actions">
             <button type="button" id="btn-mu-replay-preview" class="mini-pill-btn">🔁 Nghe lại</button>
-            <a id="btn-mu-download-mp3" class="mini-pill-btn hidden" download="nhac_chuyen_doi.mp3">⬇ Tải file .MP3</a>
           </div>
         </div>
 
@@ -847,16 +845,12 @@
             <input type="checkbox" id="mu-autoplay">
             <span>👆 Tự phát khi người xem chạm lần đầu</span>
           </label>
-          <label class="checkbox-field">
-            <input type="checkbox" id="mu-allow-dl">
-            <span>⬇ Hiện nút tải MP3 trên thẻ nhạc Bio</span>
-          </label>
         </div>
 
         <div class="quick-form-actions">
           <button type="button" class="secondary-btn" data-close-dialog="music-dialog">Hủy</button>
-          <button type="submit" class="secondary-btn">✔ Lưu vào trang</button>
-          <button type="button" id="btn-mu-save-download" class="primary-btn">💾 Lưu &amp; Tải file</button>
+          <button type="submit" class="secondary-btn">✔ Đưa vào phát nhạc</button>
+          <button type="button" id="btn-mu-save-download" class="primary-btn">💾 Lưu &amp; Tải config</button>
         </div>
       </div>
     </form>

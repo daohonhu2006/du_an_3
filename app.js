@@ -774,15 +774,6 @@
     $("music-artist-display").textContent = music.artist ? `• ${music.artist}` : "";
     $("btn-music-edit-inline").classList.toggle("hidden", !canEdit);
 
-    const dlBtn = $("btn-music-download");
-    const canDownload = Boolean(music.allowDownload && parsed.audioUrl);
-    dlBtn.classList.toggle("hidden", !canDownload);
-    if (canDownload) {
-      dlBtn.href = parsed.audioUrl;
-      const safeTitle = String(music.title || "nhac_nen").replace(/[^\w\s-]/g, "").trim() || "nhac_nen";
-      dlBtn.download = `${safeTitle}.mp3`;
-    }
-
     audioEl.loop = music.loop !== false;
     if (currentAudioKey !== parsed.audioUrl) {
       currentAudioKey = parsed.audioUrl;
@@ -1847,74 +1838,88 @@
     return new Blob(chunks, { type: "audio/mpeg" });
   }
 
-  function setDialogMusicPreview(audioUrl, downloadableMp3 = false, mp3FileName = "nhac.mp3") {
+  function setDialogMusicPreview(audioUrl) {
     const box = $("mu-preview-box");
     const audio = $("mu-preview-audio");
-    const dlBtn = $("btn-mu-download-mp3");
     if (!audioUrl) {
       audio.pause();
       audio.removeAttribute("src");
       box.classList.add("hidden");
-      dlBtn.classList.add("hidden");
       return;
     }
     audio.src = audioUrl;
     box.classList.remove("hidden");
-    dlBtn.classList.toggle("hidden", !downloadableMp3);
-    if (downloadableMp3) {
-      dlBtn.href = audioUrl;
-      dlBtn.download = mp3FileName;
-    }
   }
 
   function updateMusicSourceHint() {
     const val = $("mu-src").value.trim();
     const hint = $("mu-source-hint");
     if (!val) {
-      hint.textContent = "Mẹo: Chọn file .mp4 / .mp3 từ máy (có thể bấm '🔄 Đổi MP4 → MP3'), điền tên file cạnh index.html (nhac.mp3), hoặc dán link YouTube / Spotify / SoundCloud.";
+      hint.textContent = "Dán link .mp4/.mp3 trực tiếp rồi bấm '🔄 Chuyển MP3 & Phát luôn', hoặc dán link YouTube / Spotify / SoundCloud rồi bấm '✔ Đưa vào phát nhạc'.";
       return;
     }
     const useTemp = localTempAudioUrl && localTempAudioName && val === localTempAudioName;
     const parsed = parseMusicSource(useTemp ? localTempAudioUrl : val);
     if (parsed.mode === "embed") {
-      hint.textContent = `✓ Đã nhận diện link ${parsed.provider} — sẽ tự hiện khung phát nhạc ngay trên trang Bio!`;
+      hint.textContent = `✓ Đã nhận diện link ${parsed.provider} — bấm '✔ Đưa vào phát nhạc' là phát ngay trên trang Bio!`;
     } else if (parsed.mode === "unsupported") {
       hint.textContent = `⚠ ${parsed.message}`;
     } else if (parsed.mode === "audio") {
       if (val.startsWith("data:")) {
-        hint.textContent = "✓ File nhạc MP3 đã nhúng sẵn (bấm '💾 Lưu & Tải file' để lưu vĩnh viễn).";
+        hint.textContent = "✓ File MP3 đã sẵn sàng phát trên trang Bio!";
       } else if (useTemp) {
-        hint.textContent = `ℹ Đang phát xem thử "${val}". Bấm '⬇ Tải file .MP3' hoặc chép "${val}" vào cùng thư mục DU_AN_3 khi đưa lên GitHub Pages.`;
+        hint.textContent = `✓ Đã nạp "${val}" sẵn sàng phát trên trình duyệt.`;
+      } else if (/\.mp4(\?|$)/i.test(val)) {
+        hint.textContent = "ℹ Link MP4 trực tiếp — bấm '🔄 Chuyển MP3 & Phát luôn' để đổi sang MP3 và đưa vào máy phát ngay!";
       } else {
-        hint.textContent = "✓ Nguồn âm thanh trực tiếp — hỗ trợ Nghe lại & Lưu trên Bio.";
+        hint.textContent = "✓ Nguồn âm thanh trực tiếp — sẵn sàng phát trên Bio.";
       }
     } else {
-      hint.textContent = "⚠ Đường dẫn chưa hợp lệ — hãy dùng tên file (.mp3/.wav/.m4a/.mp4) hoặc link https://...";
+      hint.textContent = "⚠ Đường dẫn chưa hợp lệ — hãy dán link https://... hoặc tên file (.mp3/.mp4/.wav/.m4a).";
     }
   }
 
   function openMusicDialog() {
     const mu = activeConfig.music || {};
-    $("mu-enabled").checked = Boolean(mu.enabled);
+    $("mu-enabled").checked = mu.enabled !== false;
     $("mu-title").value = mu.title || "";
     $("mu-artist").value = mu.artist || "";
     $("mu-src").value = mu.src || "";
     $("mu-loop").checked = mu.loop !== false;
     $("mu-autoplay").checked = Boolean(mu.autoplayOnInteract);
-    $("mu-allow-dl").checked = Boolean(mu.allowDownload);
 
     const previewUrl = localTempAudioUrl && localTempAudioName && mu.src === localTempAudioName
       ? localTempAudioUrl
       : sanitizeAudioSrc(mu.src);
     const parsed = parseMusicSource(previewUrl);
     if (parsed.mode === "audio") {
-      const isMp3 = /\.mp3(\?|$)/i.test(mu.src || "") || (mu.src || "").startsWith("data:audio/mpeg");
-      setDialogMusicPreview(parsed.audioUrl, isMp3 || Boolean(previewMp3BlobUrl), `${(mu.title || "nhac").trim()}.mp3`);
+      setDialogMusicPreview(parsed.audioUrl);
     } else {
       setDialogMusicPreview("");
     }
     updateMusicSourceHint();
     $("music-dialog").showModal();
+  }
+
+  function pushConvertedMp3IntoPlayer(mp3Url, srcValueToSave) {
+    activeConfig.music = {
+      enabled: true,
+      title: $("mu-title").value.trim() || "Nhạc nền MP3",
+      artist: $("mu-artist").value.trim(),
+      src: srcValueToSave,
+      loop: $("mu-loop").checked,
+      autoplayOnInteract: $("mu-autoplay").checked,
+    };
+    persistPreviewConfig();
+    renderAll();
+    $("music-dialog").close();
+
+    const audioEl = $("bio-audio-el");
+    if (audioEl && audioEl.src) {
+      audioEl.currentTime = 0;
+      audioEl.play().catch(() => {});
+    }
+    showToast("Đã chuyển sang MP3 và đưa vào phát nhạc trên trang!");
   }
 
   function applyMp3BlobToMusicDialog(mp3Blob, mp3Name) {
@@ -1933,18 +1938,18 @@
       reader.onload = () => {
         const dataUrl = String(reader.result);
         $("mu-src").value = dataUrl;
-        setDialogMusicPreview(dataUrl, true, mp3Name);
+        setDialogMusicPreview(dataUrl);
         updateMusicSourceHint();
-        showToast(`Đã chuyển sang MP3 (${(mp3Blob.size / 1024).toFixed(0)} KB)!`);
+        pushConvertedMp3IntoPlayer(dataUrl, dataUrl);
       };
       reader.readAsDataURL(mp3Blob);
     } else {
       localTempAudioUrl = previewMp3BlobUrl;
       localTempAudioName = mp3Name;
       $("mu-src").value = mp3Name;
-      setDialogMusicPreview(previewMp3BlobUrl, true, mp3Name);
+      setDialogMusicPreview(previewMp3BlobUrl);
       updateMusicSourceHint();
-      showToast(`Đã chuyển sang MP3 (${(mp3Blob.size / 1048576).toFixed(1)} MB) — bấm '⬇ Tải file .MP3' để lưu về máy!`);
+      pushConvertedMp3IntoPlayer(previewMp3BlobUrl, mp3Name);
     }
   }
 
@@ -1971,7 +1976,7 @@
       reader.onload = () => {
         const dataUrl = String(reader.result);
         $("mu-src").value = dataUrl;
-        setDialogMusicPreview(dataUrl, true, `${baseName}.mp3`);
+        setDialogMusicPreview(dataUrl);
         updateMusicSourceHint();
         showToast(`Đã nạp file "${file.name}"!`);
       };
@@ -1980,10 +1985,10 @@
       localTempAudioUrl = URL.createObjectURL(file);
       localTempAudioName = file.name;
       $("mu-src").value = file.name;
-      setDialogMusicPreview(localTempAudioUrl, false, `${baseName}.mp3`);
+      setDialogMusicPreview(localTempAudioUrl);
       updateMusicSourceHint();
       if (isMp4OrVideo) {
-        showToast(`Đã nạp "${file.name}". Bấm '🔄 Đổi MP4 → MP3' nếu muốn chuyển sang MP3!`);
+        showToast(`Đã nạp "${file.name}". Bấm '🔄 Chuyển MP3 & Phát luôn' để đổi sang MP3 và phát ngay!`);
       } else {
         showToast(`Đang phát thử "${file.name}" (${(file.size / 1048576).toFixed(1)} MB).`);
       }
@@ -2006,22 +2011,38 @@
         outBaseName = lastPickedMediaFile.name.replace(/\.[^.]+$/, "") || outBaseName;
       } else if (/^https?:\/\//i.test(srcVal)) {
         const parsed = parseMusicSource(srcVal);
-        if (parsed.mode === "embed" || parsed.mode === "unsupported") {
+        if (parsed.mode === "embed") {
+          // Với link YouTube / Spotify / SoundCloud, đưa thẳng vào phát nhúng luôn
+          activeConfig.music = {
+            enabled: true,
+            title: $("mu-title").value.trim() || `Nhạc ${parsed.provider}`,
+            artist: $("mu-artist").value.trim(),
+            src: srcVal,
+            loop: $("mu-loop").checked,
+            autoplayOnInteract: $("mu-autoplay").checked,
+          };
+          persistPreviewConfig();
+          renderAll();
+          $("music-dialog").close();
+          showToast(`Đã đưa link ${parsed.provider} thẳng vào khung phát nhạc!`);
+          return;
+        }
+        if (parsed.mode === "unsupported") {
           throw new Error(
-            "Link trang web (TikTok/YouTube/Spotify) không cho phép trình duyệt tự tải sang MP3 trực tiếp. Hãy tải file .mp4 về máy rồi chọn bằng nút '📁 Chọn file MP4' để đổi sang MP3!"
+            "Link TikTok bị chặn tải trực tiếp trên trình duyệt (CORS). Hãy tải video .mp4 về máy rồi chọn vào ô bên dưới để đổi sang MP3!"
           );
         }
         const resp = await fetch(srcVal);
         if (!resp.ok) throw new Error(`Không tải được link (${resp.status}).`);
         ab = await resp.arrayBuffer();
       } else {
-        throw new Error("Hãy chọn 1 file MP4/âm thanh từ máy hoặc dán link file .mp4 trực tiếp trước.");
+        throw new Error("Hãy dán link .mp4 trực tiếp (hoặc chọn file MP4) trước khi chuyển MP3.");
       }
 
       const mp3Blob = await convertArrayBufferToMp3Blob(ab);
       applyMp3BlobToMusicDialog(mp3Blob, `${outBaseName}.mp3`);
     } catch (err) {
-      showToast(err && err.message ? err.message : "Không chuyển sang MP3 được.");
+      showToast(err && err.message ? err.message : "Link này chặn CORS từ trình duyệt — hãy thử link .mp4 trực tiếp hoặc chọn file từ máy.");
     } finally {
       btn.disabled = false;
       btn.textContent = origText;
@@ -2309,7 +2330,6 @@
         src: srcVal,
         loop: $("mu-loop").checked,
         autoplayOnInteract: $("mu-autoplay").checked,
-        allowDownload: $("mu-allow-dl").checked,
       };
       persistPreviewConfig();
       renderAll();
@@ -2317,7 +2337,14 @@
       if (alsoDownloadFile) {
         downloadConfigFile();
       } else {
-        showToast(activeConfig.music.enabled ? "Đã lưu bài hát lên trang Bio!" : "Đã tắt nhạc nền!");
+        if (activeConfig.music.enabled && parsed.mode === "audio") {
+          const audioEl = $("bio-audio-el");
+          if (audioEl && audioEl.src) {
+            audioEl.currentTime = 0;
+            audioEl.play().catch(() => {});
+          }
+        }
+        showToast(activeConfig.music.enabled ? "Đã đưa bài hát vào trình phát trên Bio!" : "Đã tắt nhạc nền!");
       }
     }
 

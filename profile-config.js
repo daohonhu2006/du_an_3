@@ -32,7 +32,6 @@ window.PROFILE_CONFIG = {
     src: "",                 // vd: "nhac.mp3", "https://.../song.mp3", hoặc link YouTube/Spotify
     loop: true,
     autoplayOnInteract: false,
-    allowDownload: false,
   },
 
   // Hiện nút "✏️ Chỉnh sửa" trên góc trang web (tắt = false khi đăng công khai;
