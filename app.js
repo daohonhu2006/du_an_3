@@ -3093,9 +3093,13 @@
     idbPendingRestore = rawMusicSrc.startsWith(IDB_SRC_PREFIX);
     renderAll();
     bindEvents();
-    await restoreAudioFromIdb();
-    if (!promptExportSyncIfRequested()) {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("export") !== "1") {
       promptOwnerUnlockIfRequested();
+    }
+    await restoreAudioFromIdb();
+    if (urlParams.get("export") === "1") {
+      promptExportSyncIfRequested();
     }
   });
 })();

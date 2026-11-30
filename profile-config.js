@@ -38,12 +38,12 @@ window.PROFILE_CONFIG = {
   // Chủ trang mở trực tiếp file index.html trên máy để Thêm/Sửa/Xóa/Lưu, hoặc cài ownerPinHash (SHA-256)
   // nếu muốn tự mở khóa ?edit=1 bằng mật khẩu riêng trên web online.
   showEditButton: false,
-  ownerPinHash: "",
+  ownerPinHash: "eff8812b7de82e438dea4b0d95925569b3e3783f75d1e327fe35f4cdc77a1e33",
 
   // Thông tin hồ sơ hiển thị đầu trang
   profile: {
-    name: "Tên Của Bạn",
-    handle: "@username_cua_ban",
+    name: "Đào Hồ Như",
+    handle: "@daohonhu2006",
     verified: true,
     badge: "Creator • Chia sẻ tài liệu học tập",
     categories: ["Creator", "Tài liệu", "Lifestyle"],
