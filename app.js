@@ -53,6 +53,7 @@
   const IDB_SRC_PREFIX = "__idb__:";
   const MAX_EMBED_AUDIO_BYTES = 4 * 1024 * 1024;
   const OWNER_SESSION_KEY = "du_an_3_owner_session_v1";
+  const OWNER_PIN_SESSION_KEY = "du_an_3_owner_pin_v1";
   const GH_TOKEN_KEY = "du_an_3_gh_token_v1";
   const GH_LAST_SHA_KEY = "du_an_3_gh_last_sha_v1";
 
@@ -80,6 +81,10 @@
   let idbPendingWritePromise = Promise.resolve(false);
   let idbPendingRestore = false;
   let sessionOwnerUnlocked = false;
+  let sessionOwnerPin = "";
+  let vercelServerSyncReady = false;
+  let vercelProbeDone = false;
+  let pendingGitHubPushAfterAuth = false;
   let ghPushTimer = null;
   let ghPushBusy = false;
   let ghPushQueued = false;
@@ -399,18 +404,49 @@
     }
   }
 
+  function isVercelBackendHost() {
+    const loc = window.location || {};
+    const host = String(loc.hostname || "");
+    return !isLocalOwnerEnvironment() && !/\.github\.io$/i.test(host);
+  }
+
+  function hasActiveGitHubSync() {
+    return Boolean(getGitHubToken() || vercelServerSyncReady);
+  }
+
+  async function probeVercelSyncStatus() {
+    if (vercelProbeDone || !isVercelBackendHost() || typeof fetch !== "function") {
+      return vercelServerSyncReady;
+    }
+    vercelProbeDone = true;
+    try {
+      const resp = await fetch("./api/sync?status=1", { cache: "no-store" });
+      if (resp && resp.ok) {
+        const json = await resp.json();
+        vercelServerSyncReady = Boolean(json && json.hasServerToken);
+        refreshGitHubDialogStatus();
+        if (canEditMode()) renderAll();
+      }
+    } catch (_err) {
+      vercelServerSyncReady = false;
+    }
+    return vercelServerSyncReady;
+  }
+
   function refreshGitHubDialogStatus() {
     const statusEl = $("gh-sync-status");
     if (!statusEl) return;
     const meta = getGitHubSyncMeta();
     const token = getGitHubToken();
     const repoLabel = meta ? `${meta.owner}/${meta.repo}` : "chưa cấu hình repo";
-    if (token) {
-      statusEl.textContent = `✓ Đã kết nối GitHub (${repoLabel}). Mọi thay đổi trên máy này sẽ tự đẩy thẳng lên GitHub để điện thoại, máy tính và khách xem đồng bộ với nhau!`;
+    if (vercelServerSyncReady) {
+      statusEl.textContent = `✓ Đã kết nối tự động Vercel ↔ GitHub (${repoLabel})! Bạn không cần dán GitHub Token trên từng máy nữa.`;
+    } else if (token) {
+      statusEl.textContent = `✓ Đã kết nối GitHub (${repoLabel}). Mọi thay đổi trên máy này sẽ tự đẩy thẳng lên GitHub & Vercel để điện thoại, máy tính và khách xem đồng bộ với nhau!`;
     } else {
-      statusEl.textContent = `Chưa nhập GitHub Token trên máy này (${repoLabel}). Hãy tạo Token rồi dán vào đây để tự động đồng bộ điện thoại ↔ máy tính.`;
+      statusEl.textContent = `Chưa nhập GitHub Token trên máy này (${repoLabel}). Dán Token vào đây (hoặc đặt biến GITHUB_TOKEN trên Vercel) để tự động đồng bộ điện thoại ↔ máy tính.`;
     }
-    if ($("btn-gh-push-now")) $("btn-gh-push-now").disabled = !token;
+    if ($("btn-gh-push-now")) $("btn-gh-push-now").disabled = !(token || vercelServerSyncReady);
     if ($("btn-gh-pull-now")) $("btn-gh-pull-now").disabled = !token;
     if ($("btn-gh-clear-token")) $("btn-gh-clear-token").disabled = !token;
   }
@@ -478,7 +514,18 @@
   async function pushToGitHubRepo({ showToastOnSuccess = false } = {}) {
     const meta = getGitHubSyncMeta();
     const token = getGitHubToken();
-    if (!meta || !token || !canEditMode() || typeof fetch !== "function") return false;
+    if (!meta || (!token && !vercelServerSyncReady) || !canEditMode() || typeof fetch !== "function") return false;
+
+    if (!token && vercelServerSyncReady && !sessionOwnerPin) {
+      pendingGitHubPushAfterAuth = true;
+      if ($("owner-auth-dialog") && !$("owner-auth-dialog").open) {
+        $("owner-pin-input").value = "";
+        $("owner-auth-error").textContent = "Nhập Mật khẩu Chủ trang để đồng bộ qua Vercel → GitHub.";
+        $("owner-auth-error").classList.remove("hidden");
+        $("owner-auth-dialog").showModal();
+      }
+      return false;
+    }
 
     if (ghPushBusy) {
       ghPushQueued = true;
@@ -490,6 +537,57 @@
     try {
       const publishCfg = await buildPublishableConfig();
       const fileContent = serializeConfigFile(publishCfg);
+
+      if (!token && vercelServerSyncReady) {
+        const vResp = await fetch("./api/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pin: sessionOwnerPin,
+            content: fileContent,
+            message: "Update bio config from Vercel editor",
+          }),
+        });
+        let vJson = null;
+        try {
+          vJson = await vResp.json();
+        } catch (_err) {
+          vJson = null;
+        }
+        if (!vResp.ok) {
+          if (vResp.status === 401 || (vJson && vJson.error === "INVALID_OWNER_PIN")) {
+            sessionOwnerPin = "";
+            try {
+              if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(OWNER_PIN_SESSION_KEY);
+            } catch (_err) {
+              // Bỏ qua lỗi sessionStorage
+            }
+            pendingGitHubPushAfterAuth = true;
+            if ($("owner-auth-dialog") && !$("owner-auth-dialog").open) {
+              $("owner-pin-input").value = "";
+              $("owner-auth-error").textContent = "Mật khẩu đồng bộ chưa khớp — nhập lại mật khẩu chủ trang.";
+              $("owner-auth-error").classList.remove("hidden");
+              $("owner-auth-dialog").showModal();
+            }
+            return false;
+          }
+          showToast(`⚠ Chưa đồng bộ qua Vercel được (${vResp.status}) — đã lưu tạm trên máy.`);
+          return false;
+        }
+        if (vJson && vJson.sha) {
+          try {
+            localStorage.setItem(GH_LAST_SHA_KEY, String(vJson.sha));
+          } catch (_err) {
+            // Bỏ qua lỗi localStorage
+          }
+        }
+        refreshGitHubDialogStatus();
+        if (showToastOnSuccess && $("toast")) {
+          showToast("☁️ Đã lưu qua Vercel → GitHub! Trang web tự cập nhật trong vài giây.");
+        }
+        return true;
+      }
+
       const b64 = utf8ToBase64(fileContent);
 
       let attempt = 0;
@@ -575,7 +673,7 @@
   }
 
   function scheduleGitHubPush(immediate = false) {
-    if (!canEditMode() || !getGitHubToken() || !getGitHubSyncMeta()) return;
+    if (!canEditMode() || !hasActiveGitHubSync() || !getGitHubSyncMeta()) return;
     if (ghPushTimer) {
       clearTimeout(ghPushTimer);
       ghPushTimer = null;
@@ -743,7 +841,7 @@
       }
     }
 
-    if (!options.skipGitHubPush && !options.skipCloudPush && canEditMode() && getGitHubToken()) {
+    if (!options.skipGitHubPush && !options.skipCloudPush && canEditMode() && hasActiveGitHubSync()) {
       scheduleGitHubPush(Boolean(options.immediateSync));
     }
   }
@@ -1062,6 +1160,13 @@
   function restoreOwnerSession() {
     if (isLocalOwnerEnvironment()) {
       sessionOwnerUnlocked = true;
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          sessionOwnerPin = sessionStorage.getItem(OWNER_PIN_SESSION_KEY) || "";
+        }
+      } catch (_err) {
+        sessionOwnerPin = "";
+      }
       return;
     }
     const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
@@ -1069,6 +1174,7 @@
     try {
       if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(OWNER_SESSION_KEY) === expectedHash) {
         sessionOwnerUnlocked = true;
+        sessionOwnerPin = sessionStorage.getItem(OWNER_PIN_SESSION_KEY) || "";
       }
     } catch (_err) {
       // Bỏ qua lỗi đọc sessionStorage
@@ -1097,7 +1203,9 @@
     $("btn-edit-avatar").classList.toggle("hidden", !canEdit);
     $("btn-save-top").classList.toggle("hidden", !canEdit);
     if ($("btn-save-top-label")) {
-      $("btn-save-top-label").textContent = getGitHubToken() ? "☁️ GitHub" : "☁️ Đồng bộ";
+      $("btn-save-top-label").textContent = vercelServerSyncReady
+        ? "☁️ Vercel+GH"
+        : (getGitHubToken() ? "☁️ GitHub" : "☁️ Đồng bộ");
     }
     $("btn-quick-add-link").classList.toggle("hidden", !canEdit);
     $("btn-quick-add-drive").classList.toggle("hidden", !canEdit);
@@ -2394,7 +2502,7 @@
     activeConfig = collectEditorConfig();
     persistPreviewConfig({ immediateSync: true });
     renderAll();
-    if (!getGitHubToken()) {
+    if (!hasActiveGitHubSync()) {
       showToast("Đã cập nhật giao diện xem trước!");
     }
   }
@@ -3359,9 +3467,11 @@
 
       if (sha256Hex(pin) === expectedHash) {
         sessionOwnerUnlocked = true;
+        sessionOwnerPin = pin;
         try {
           if (typeof sessionStorage !== "undefined") {
             sessionStorage.setItem(OWNER_SESSION_KEY, expectedHash);
+            sessionStorage.setItem(OWNER_PIN_SESSION_KEY, pin);
           }
         } catch (_err) {
           // Bỏ qua lỗi sessionStorage
@@ -3369,8 +3479,14 @@
         $("owner-pin-input").value = "";
         $("owner-auth-error").classList.add("hidden");
         $("owner-auth-dialog").close();
+        await probeVercelSyncStatus();
         renderAll();
-        if (getGitHubToken()) {
+        if (pendingGitHubPushAfterAuth) {
+          pendingGitHubPushAfterAuth = false;
+          pushToGitHubRepo({ showToastOnSuccess: true });
+        } else if (vercelServerSyncReady) {
+          showToast("Đã mở quyền Chủ trang — tự động đồng bộ Vercel ↔ GitHub!");
+        } else if (getGitHubToken()) {
           await pullFromGitHubRepo(false);
           showToast("Đã mở quyền Chủ trang & đồng bộ GitHub!");
         } else {
@@ -3518,6 +3634,9 @@
       promptOwnerUnlockIfRequested();
     }
     await restoreAudioFromIdb();
+    if (canEditMode()) {
+      await probeVercelSyncStatus();
+    }
     if (urlParams.get("export") === "1") {
       promptExportSyncIfRequested();
     } else {
