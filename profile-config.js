@@ -5,7 +5,7 @@
 window.PROFILE_CONFIG = {
   "theme": "clean-light",
   "customStyle": {
-    "useCustomColors": false,
+    "useCustomColors": true,
     "accentPrimary": "#2563eb",
     "accentSecondary": "#0ea5e9",
     "bgMode": "light",
