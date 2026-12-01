@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261201b">
+  <link rel="stylesheet" href="styles.css?v=20261201c">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -406,6 +406,11 @@
         <p id="local-file-note" class="modal-hint hidden">
           Bạn đang mở file trực tiếp trên máy (<code>file://</code>). Để có đường link <code>https://...</code> gắn lên TikTok/FB/Zalo cho người khác xem, hãy đẩy thư mục <strong>DU_AN_3</strong> lên GitHub Pages nhé!
         </p>
+        <div class="share-owner-wrap">
+          <button type="button" id="btn-share-owner-unlock" class="share-owner-trigger">
+            🔐 Chủ trang đăng nhập để sửa
+          </button>
+        </div>
       </div>
     </div>
   </dialog>
@@ -925,6 +930,10 @@
           <span>Nhập Mật khẩu Chủ trang</span>
           <input type="password" id="owner-pin-input" autocomplete="current-password" required placeholder="Nhập mật khẩu chủ trang...">
         </label>
+        <label class="checkbox-field">
+          <input type="checkbox" id="owner-remember-device" checked>
+          <span>Ghi nhớ đăng nhập trên thiết bị này (tiện mở sửa trên điện thoại)</span>
+        </label>
         <p id="owner-auth-error" class="modal-hint left-hint hidden"></p>
         <div class="quick-form-actions">
           <button type="button" class="secondary-btn" data-close-dialog="owner-auth-dialog">Chỉ xem trang</button>
@@ -1006,7 +1015,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261201b"></script>
-  <script src="app.js?v=20261201b"></script>
+  <script src="profile-config.js?v=20261201c"></script>
+  <script src="app.js?v=20261201c"></script>
 </body>
 </html>

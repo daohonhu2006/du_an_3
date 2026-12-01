@@ -54,6 +54,8 @@
   const MAX_EMBED_AUDIO_BYTES = 4 * 1024 * 1024;
   const OWNER_SESSION_KEY = "du_an_3_owner_session_v1";
   const OWNER_PIN_SESSION_KEY = "du_an_3_owner_pin_v1";
+  const OWNER_LOCAL_HASH_KEY = "du_an_3_owner_local_hash_v1";
+  const OWNER_LOCAL_PIN_KEY = "du_an_3_owner_local_pin_v1";
   const GH_TOKEN_KEY = "du_an_3_gh_token_v1";
   const GH_LAST_SHA_KEY = "du_an_3_gh_last_sha_v1";
 
@@ -559,8 +561,12 @@
             sessionOwnerPin = "";
             try {
               if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(OWNER_PIN_SESSION_KEY);
+              if (typeof localStorage !== "undefined") {
+                localStorage.removeItem(OWNER_LOCAL_PIN_KEY);
+                localStorage.removeItem(OWNER_LOCAL_HASH_KEY);
+              }
             } catch (_err) {
-              // Bỏ qua lỗi sessionStorage
+              // Bỏ qua lỗi storage
             }
             pendingGitHubPushAfterAuth = true;
             if ($("owner-auth-dialog") && !$("owner-auth-dialog").open) {
@@ -1211,6 +1217,9 @@
         if (typeof sessionStorage !== "undefined") {
           sessionOwnerPin = sessionStorage.getItem(OWNER_PIN_SESSION_KEY) || "";
         }
+        if (!sessionOwnerPin && typeof localStorage !== "undefined") {
+          sessionOwnerPin = localStorage.getItem(OWNER_LOCAL_PIN_KEY) || "";
+        }
       } catch (_err) {
         sessionOwnerPin = "";
       }
@@ -1219,12 +1228,19 @@
     const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
     if (!expectedHash) return;
     try {
-      if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(OWNER_SESSION_KEY) === expectedHash) {
+      const fromSession =
+        typeof sessionStorage !== "undefined" && sessionStorage.getItem(OWNER_SESSION_KEY) === expectedHash;
+      const fromLocal =
+        typeof localStorage !== "undefined" && localStorage.getItem(OWNER_LOCAL_HASH_KEY) === expectedHash;
+      if (fromSession || fromLocal) {
         sessionOwnerUnlocked = true;
-        sessionOwnerPin = sessionStorage.getItem(OWNER_PIN_SESSION_KEY) || "";
+        sessionOwnerPin =
+          (typeof sessionStorage !== "undefined" && sessionStorage.getItem(OWNER_PIN_SESSION_KEY)) ||
+          (typeof localStorage !== "undefined" && localStorage.getItem(OWNER_LOCAL_PIN_KEY)) ||
+          "";
       }
     } catch (_err) {
-      // Bỏ qua lỗi đọc sessionStorage
+      // Bỏ qua lỗi đọc storage
     }
   }
 
@@ -2189,10 +2205,18 @@
   }
 
   function openShareModal() {
-    const currentUrl = window.location.href.split("?")[0];
+    const currentUrl = window.location.href.split(/[?#]/)[0];
     $("share-url-preview").textContent = currentUrl;
     $("local-file-note").classList.toggle("hidden", window.location.protocol !== "file:");
     $("btn-native-share").classList.toggle("hidden", typeof navigator.share !== "function");
+    const shareOwnerBtn = $("btn-share-owner-unlock");
+    if (shareOwnerBtn) {
+      const hideToggle = isLocalOwnerEnvironment();
+      shareOwnerBtn.classList.toggle("hidden", hideToggle);
+      shareOwnerBtn.textContent = canEditMode()
+        ? "🔒 Khóa lại (xem như khách)"
+        : "🔐 Chủ trang đăng nhập để sửa";
+    }
 
     const qrBox = $("qr-container");
     qrBox.replaceChildren();
@@ -3415,7 +3439,7 @@
     $("btn-theme-save-config").addEventListener("click", downloadConfigFile);
 
     $("btn-copy-share-url").addEventListener("click", () => {
-      copyText(window.location.href.split("?")[0], "Đã copy link để gắn lên TikTok / FB / Zalo!");
+      copyText(window.location.href.split(/[?#]/)[0], "Đã copy link để gắn lên TikTok / FB / Zalo!");
     });
 
     $("btn-native-share").addEventListener("click", async () => {
@@ -3423,13 +3447,39 @@
         try {
           await navigator.share({
             title: activeConfig.profile.name || "Trang Bio Cá Nhân",
-            url: window.location.href.split("?")[0],
+            url: window.location.href.split(/[?#]/)[0],
           });
         } catch (_err) {
           // Người dùng hủy chia sẻ
         }
       }
     });
+
+    if ($("btn-share-owner-unlock")) {
+      $("btn-share-owner-unlock").addEventListener("click", () => {
+        $("share-dialog").close();
+        if (canEditMode() && !isLocalOwnerEnvironment()) {
+          sessionOwnerUnlocked = false;
+          sessionOwnerPin = "";
+          try {
+            if (typeof sessionStorage !== "undefined") {
+              sessionStorage.removeItem(OWNER_SESSION_KEY);
+              sessionStorage.removeItem(OWNER_PIN_SESSION_KEY);
+            }
+            if (typeof localStorage !== "undefined") {
+              localStorage.removeItem(OWNER_LOCAL_HASH_KEY);
+              localStorage.removeItem(OWNER_LOCAL_PIN_KEY);
+            }
+          } catch (_err) {
+            // Bỏ qua lỗi storage
+          }
+          renderAll();
+          showToast("Đã khóa về chế độ Khách xem!");
+          return;
+        }
+        openOwnerAuthDialog();
+      });
+    }
 
     document.querySelectorAll("[data-close-dialog]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -3515,13 +3565,23 @@
       if (sha256Hex(pin) === expectedHash) {
         sessionOwnerUnlocked = true;
         sessionOwnerPin = pin;
+        const rememberDevice = !$("owner-remember-device") || $("owner-remember-device").checked;
         try {
           if (typeof sessionStorage !== "undefined") {
             sessionStorage.setItem(OWNER_SESSION_KEY, expectedHash);
             sessionStorage.setItem(OWNER_PIN_SESSION_KEY, pin);
           }
+          if (typeof localStorage !== "undefined") {
+            if (rememberDevice) {
+              localStorage.setItem(OWNER_LOCAL_HASH_KEY, expectedHash);
+              localStorage.setItem(OWNER_LOCAL_PIN_KEY, pin);
+            } else {
+              localStorage.removeItem(OWNER_LOCAL_HASH_KEY);
+              localStorage.removeItem(OWNER_LOCAL_PIN_KEY);
+            }
+          }
         } catch (_err) {
-          // Bỏ qua lỗi sessionStorage
+          // Bỏ qua lỗi storage
         }
         $("owner-pin-input").value = "";
         $("owner-auth-error").classList.add("hidden");
@@ -3658,18 +3718,28 @@
     return true;
   }
 
-  function promptOwnerUnlockIfRequested() {
+  function openOwnerAuthDialog(errorMsg = "") {
     if (canEditMode()) return;
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get("edit") !== "1") return;
     const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
     if (expectedHash) {
       $("owner-pin-input").value = "";
-      $("owner-auth-error").classList.add("hidden");
+      if (errorMsg) {
+        $("owner-auth-error").textContent = errorMsg;
+        $("owner-auth-error").classList.remove("hidden");
+      } else {
+        $("owner-auth-error").classList.add("hidden");
+      }
       $("owner-auth-dialog").showModal();
     } else {
       showToast("Trang đang khóa Chỉ Xem công khai. Hãy mở file index.html trên máy chủ trang (hoặc cài Mật khẩu Chủ trang).");
     }
+  }
+
+  function promptOwnerUnlockIfRequested() {
+    if (canEditMode()) return;
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("edit") !== "1" && window.location.hash !== "#edit") return;
+    openOwnerAuthDialog();
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
