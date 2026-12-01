@@ -53,8 +53,8 @@
   const IDB_SRC_PREFIX = "__idb__:";
   const MAX_EMBED_AUDIO_BYTES = 4 * 1024 * 1024;
   const OWNER_SESSION_KEY = "du_an_3_owner_session_v1";
-  const OWNER_PIN_SESSION_KEY = "du_an_3_owner_pin_v1";
-  const CLOUD_VERSION_KEY = "du_an_3_cloud_updated_at_v1";
+  const GH_TOKEN_KEY = "du_an_3_gh_token_v1";
+  const GH_LAST_SHA_KEY = "du_an_3_gh_last_sha_v1";
 
   const DEFAULT_CONFIG = cloneData(window.PROFILE_CONFIG || {});
   let activeConfig = loadInitialConfig();
@@ -80,9 +80,10 @@
   let idbPendingWritePromise = Promise.resolve(false);
   let idbPendingRestore = false;
   let sessionOwnerUnlocked = false;
-  let sessionOwnerPin = "";
-  let cloudPushTimer = null;
-  let pendingCloudPushAfterAuth = false;
+  let ghPushTimer = null;
+  let ghPushBusy = false;
+  let ghPushQueued = false;
+  let ghPushQueuedToast = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -169,7 +170,7 @@
           return {
             ...base,
             ...parsed,
-            cloudSync: cloneData(base.cloudSync || { supabaseUrl: "", supabaseAnonKey: "" }),
+            githubSync: cloneData(base.githubSync || { owner: "", repo: "", branch: "main", filePath: "profile-config.js" }),
             ownerPinHash: localOwner
               ? (parsed.ownerPinHash !== undefined ? parsed.ownerPinHash : (base.ownerPinHash || ""))
               : (base.ownerPinHash || ""),
@@ -339,39 +340,104 @@
     return job;
   }
 
-  function getCloudSyncConfig() {
-    const cs = (DEFAULT_CONFIG && DEFAULT_CONFIG.cloudSync) || {};
-    const url = String(cs.supabaseUrl || "").trim().replace(/\/+$/, "");
-    const key = String(cs.supabaseAnonKey || "").trim();
-    if (!url || !key || !/^https?:\/\//i.test(url)) return null;
-    return { url, key };
+  function utf8ToBase64(str) {
+    const bytes = encodeUtf8Bytes(str);
+    let bin = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(bin);
   }
 
-  async function supabaseRequest(path, options = {}) {
-    const cfg = getCloudSyncConfig();
-    if (!cfg || typeof fetch !== "function") return null;
-    const headers = {
-      apikey: cfg.key,
-      Authorization: `Bearer ${cfg.key}`,
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-    };
-    return fetch(`${cfg.url}${path}`, {
-      method: options.method || "GET",
-      headers,
-      body: options.body,
-      cache: "no-store",
-    });
+  function base64ToUtf8(b64) {
+    const clean = String(b64 || "").replace(/\s+/g, "");
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    if (typeof TextDecoder !== "undefined") {
+      return new TextDecoder("utf-8").decode(bytes);
+    }
+    let pct = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      pct += "%" + bytes[i].toString(16).padStart(2, "0");
+    }
+    return decodeURIComponent(pct);
   }
 
-  async function buildCloudPayload() {
+  function parseProfileConfigJsText(rawJs) {
+    const txt = String(rawJs || "");
+    const start = txt.indexOf("{");
+    const end = txt.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    try {
+      const parsed = JSON.parse(txt.slice(start, end + 1));
+      return parsed && typeof parsed === "object" && parsed.profile ? parsed : null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function getGitHubSyncMeta() {
+    const gs = (DEFAULT_CONFIG && DEFAULT_CONFIG.githubSync) || {};
+    const owner = String(gs.owner || "").trim();
+    const repo = String(gs.repo || "").trim();
+    const branch = String(gs.branch || "main").trim() || "main";
+    const filePath = String(gs.filePath || "profile-config.js").trim() || "profile-config.js";
+    if (!owner || !repo) return null;
+    return { owner, repo, branch, filePath };
+  }
+
+  function getGitHubToken() {
+    if (!canEditMode()) return "";
+    try {
+      return String(localStorage.getItem(GH_TOKEN_KEY) || "").trim();
+    } catch (_err) {
+      return "";
+    }
+  }
+
+  function refreshGitHubDialogStatus() {
+    const statusEl = $("gh-sync-status");
+    if (!statusEl) return;
+    const meta = getGitHubSyncMeta();
+    const token = getGitHubToken();
+    const repoLabel = meta ? `${meta.owner}/${meta.repo}` : "chưa cấu hình repo";
+    if (token) {
+      statusEl.textContent = `✓ Đã kết nối GitHub (${repoLabel}). Mọi thay đổi trên máy này sẽ tự đẩy thẳng lên GitHub để điện thoại, máy tính và khách xem đồng bộ với nhau!`;
+    } else {
+      statusEl.textContent = `Chưa nhập GitHub Token trên máy này (${repoLabel}). Hãy tạo Token rồi dán vào đây để tự động đồng bộ điện thoại ↔ máy tính.`;
+    }
+    if ($("btn-gh-push-now")) $("btn-gh-push-now").disabled = !token;
+    if ($("btn-gh-pull-now")) $("btn-gh-pull-now").disabled = !token;
+    if ($("btn-gh-clear-token")) $("btn-gh-clear-token").disabled = !token;
+  }
+
+  function openGitHubSyncDialog() {
+    if (!requireOwnerMode()) return;
+    const token = getGitHubToken();
+    $("gh-token-input").value = "";
+    $("gh-token-input").placeholder = token
+      ? "Đã lưu Token trên máy (dán mới nếu muốn đổi)"
+      : "Dán mã github_pat_... hoặc ghp_...";
+    refreshGitHubDialogStatus();
+    $("github-sync-dialog").showModal();
+  }
+
+  async function buildPublishableConfig() {
     await idbPendingWritePromise;
-    const payload = cloneData(activeConfig);
-    payload.showEditButton = false;
-    delete payload.ownerPinHash;
-    delete payload.cloudSync;
+    const cfg = cloneData(activeConfig);
+    cfg.showEditButton = false;
+    cfg.githubSync = cloneData((DEFAULT_CONFIG && DEFAULT_CONFIG.githubSync) || cfg.githubSync || {
+      owner: "daohonhu2006",
+      repo: "du_an_3",
+      branch: "main",
+      filePath: "profile-config.js",
+    });
 
-    const mu = payload.music;
+    const mu = cfg.music;
     if (mu && typeof mu.src === "string" && mu.src) {
       const isLocalMarker =
         mu.src.startsWith(IDB_SRC_PREFIX) ||
@@ -386,173 +452,253 @@
           }
         } else {
           if ($("toast") && idbAudioBlob) {
-            showToast("⚠ Bài hát > 4MB quá nặng để đồng bộ qua Cloud — hãy chọn bài <= 4MB hoặc dùng link nhạc. Các mục khác vẫn được đồng bộ!");
+            showToast("⚠ Bài hát > 4MB quá nặng để đẩy qua API GitHub — hãy chọn bài <= 4MB hoặc link nhạc. Các mục khác vẫn được đẩy!");
           }
           mu.src = "";
           mu.enabled = false;
         }
       }
     }
-    return payload;
+    return cfg;
   }
 
-  async function pushConfigToCloud({ showSuccessToast = false } = {}) {
-    const cfg = getCloudSyncConfig();
-    if (!cfg || !canEditMode()) return false;
+  async function githubGetFileInfo(meta, token) {
+    const url = `https://api.github.com/repos/${encodeURIComponent(meta.owner)}/${encodeURIComponent(meta.repo)}/contents/${meta.filePath}?ref=${encodeURIComponent(meta.branch)}&t=${Date.now()}`;
+    const resp = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+      },
+      cache: "no-store",
+    });
+    return resp;
+  }
 
-    if (!sessionOwnerPin) {
-      pendingCloudPushAfterAuth = true;
-      if ($("owner-auth-dialog") && !$("owner-auth-dialog").open) {
-        $("owner-pin-input").value = "";
-        $("owner-auth-error").textContent = "Nhập Mật khẩu Chủ trang 1 lần để đồng bộ lên Cloud.";
-        $("owner-auth-error").classList.remove("hidden");
-        $("owner-auth-dialog").showModal();
-      }
-      return false;
+  async function pushToGitHubRepo({ showToastOnSuccess = false } = {}) {
+    const meta = getGitHubSyncMeta();
+    const token = getGitHubToken();
+    if (!meta || !token || !canEditMode() || typeof fetch !== "function") return false;
+
+    if (ghPushBusy) {
+      ghPushQueued = true;
+      ghPushQueuedToast = ghPushQueuedToast || showToastOnSuccess;
+      return true;
     }
 
+    ghPushBusy = true;
     try {
-      const payload = await buildCloudPayload();
-      const resp = await supabaseRequest("/rest/v1/rpc/save_bio_config", {
-        method: "POST",
-        body: JSON.stringify({ p_pin: sessionOwnerPin, p_data: payload }),
-      });
-      if (!resp) return false;
-      const bodyText = await resp.text();
-      let json = null;
-      try {
-        json = bodyText ? JSON.parse(bodyText) : null;
-      } catch (_err) {
-        json = null;
-      }
+      const publishCfg = await buildPublishableConfig();
+      const fileContent = serializeConfigFile(publishCfg);
+      const b64 = utf8ToBase64(fileContent);
 
-      if (!resp.ok) {
-        const errMsg = String((json && (json.message || json.hint || json.details)) || bodyText || "");
-        if (resp.status === 401 || resp.status === 403 || errMsg.includes("INVALID_OWNER_PIN")) {
-          sessionOwnerPin = "";
-          try {
-            if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(OWNER_PIN_SESSION_KEY);
-          } catch (_err) {
-            // Bỏ qua lỗi sessionStorage
-          }
-          pendingCloudPushAfterAuth = true;
-          if ($("owner-auth-dialog") && !$("owner-auth-dialog").open) {
-            $("owner-pin-input").value = "";
-            $("owner-auth-error").textContent = "Mật khẩu đồng bộ chưa khớp — nhập lại mật khẩu chủ trang.";
-            $("owner-auth-error").classList.remove("hidden");
-            $("owner-auth-dialog").showModal();
+      let attempt = 0;
+      while (attempt < 2) {
+        attempt += 1;
+        const headResp = await githubGetFileInfo(meta, token);
+        if (!headResp.ok && headResp.status !== 404) {
+          if (headResp.status === 401 || headResp.status === 403) {
+            showToast("⚠ GitHub Token sai hoặc thiếu quyền 'Contents: Read and write' cho du_an_3!");
+          } else {
+            showToast(`⚠ Chưa đọc được GitHub (${headResp.status}) — đã lưu trên máy này.`);
           }
           return false;
         }
-        if ($("toast")) {
-          showToast(`⚠ Chưa đồng bộ được Cloud (${resp.status}) — đã lưu tạm trên máy.`);
+
+        let currentSha = "";
+        if (headResp.ok) {
+          const headJson = await headResp.json();
+          currentSha = String((headJson && headJson.sha) || "");
+        }
+
+        const putUrl = `https://api.github.com/repos/${encodeURIComponent(meta.owner)}/${encodeURIComponent(meta.repo)}/contents/${meta.filePath}`;
+        const putBody = {
+          message: "Update bio config from web editor",
+          content: b64,
+          branch: meta.branch,
+        };
+        if (currentSha) putBody.sha = currentSha;
+
+        const putResp = await fetch(putUrl, {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(putBody),
+        });
+
+        if (putResp.status === 409 && attempt === 1) {
+          continue;
+        }
+
+        if (!putResp.ok) {
+          if (putResp.status === 401 || putResp.status === 403) {
+            showToast("⚠ Token không có quyền ghi vào repo du_an_3 — hãy kiểm tra quyền Contents (Read and write)!");
+          } else {
+            showToast(`⚠ Chưa đẩy lên GitHub được (${putResp.status}) — đã lưu tạm trên máy.`);
+          }
+          return false;
+        }
+
+        const putJson = await putResp.json();
+        const newSha = putJson && putJson.content && putJson.content.sha ? String(putJson.content.sha) : "";
+        if (newSha) {
+          try {
+            localStorage.setItem(GH_LAST_SHA_KEY, newSha);
+          } catch (_err) {
+            // Bỏ qua lỗi localStorage
+          }
+        }
+        refreshGitHubDialogStatus();
+        if (showToastOnSuccess && $("toast")) {
+          showToast("☁️ Đã đẩy lên GitHub! Điện thoại/máy tính đồng bộ ngay, web khách cập nhật sau ~15-40 giây.");
+        }
+        return true;
+      }
+      return false;
+    } catch (_err) {
+      if (showToastOnSuccess && $("toast")) {
+        showToast("⚠ Lỗi mạng khi đẩy lên GitHub — thay đổi vẫn đã lưu trên máy này.");
+      }
+      return false;
+    } finally {
+      ghPushBusy = false;
+      if (ghPushQueued) {
+        const toastFlag = ghPushQueuedToast;
+        ghPushQueued = false;
+        ghPushQueuedToast = false;
+        pushToGitHubRepo({ showToastOnSuccess: toastFlag });
+      }
+    }
+  }
+
+  function scheduleGitHubPush(immediate = false) {
+    if (!canEditMode() || !getGitHubToken() || !getGitHubSyncMeta()) return;
+    if (ghPushTimer) {
+      clearTimeout(ghPushTimer);
+      ghPushTimer = null;
+    }
+    if (immediate) {
+      pushToGitHubRepo({ showToastOnSuccess: true });
+      return;
+    }
+    ghPushTimer = setTimeout(() => {
+      ghPushTimer = null;
+      pushToGitHubRepo({ showToastOnSuccess: true });
+    }, 1200);
+  }
+
+  async function applyRemoteConfigObject(d) {
+    if (!d || typeof d !== "object" || !d.profile) return false;
+    const base = cloneData(DEFAULT_CONFIG);
+    const localOwner = isLocalOwnerEnvironment();
+    activeConfig = {
+      ...base,
+      ...d,
+      githubSync: cloneData(base.githubSync || d.githubSync || { owner: "daohonhu2006", repo: "du_an_3", branch: "main", filePath: "profile-config.js" }),
+      ownerPinHash: localOwner ? (d.ownerPinHash || base.ownerPinHash || "") : (base.ownerPinHash || ""),
+      showEditButton: localOwner ? Boolean(d.showEditButton) : Boolean(base.showEditButton),
+      customStyle: { ...(base.customStyle || {}), ...(d.customStyle || {}) },
+      driveLibrary: { ...(base.driveLibrary || {}), ...(d.driveLibrary || {}) },
+      showcase: { ...(base.showcase || {}), ...(d.showcase || {}) },
+      music: { ...(base.music || {}), ...(d.music || {}) },
+    };
+
+    const mu = activeConfig.music;
+    if (mu && mu.enabled && typeof mu.src === "string" && mu.src.startsWith("data:")) {
+      const blob = dataUrlToBlob(mu.src);
+      if (blob) {
+        const cleanName = ((mu.title || "nhac_nen").replace(/[^\w.-]+/g, "_") || "nhac_nen") + ".mp3";
+        if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+          URL.revokeObjectURL(localTempAudioUrl);
+        }
+        localTempAudioUrl = URL.createObjectURL(blob);
+        localTempAudioName = cleanName;
+        await saveAudioBlobToIdb(blob, cleanName, mu.src);
+      }
+    } else if (!mu || !mu.enabled || !mu.src || /^https?:\/\//i.test(String(mu.src || ""))) {
+      if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
+        URL.revokeObjectURL(localTempAudioUrl);
+      }
+      localTempAudioUrl = null;
+      localTempAudioName = "";
+      await clearAudioBlobFromIdb();
+    }
+
+    persistPreviewConfig({ skipGitHubPush: true });
+    renderAll();
+    return true;
+  }
+
+  async function pullFromGitHubRepo(forceToast = false) {
+    const meta = getGitHubSyncMeta();
+    const token = getGitHubToken();
+    if (!meta || !token || typeof fetch !== "function") return false;
+    try {
+      const resp = await githubGetFileInfo(meta, token);
+      if (!resp.ok) {
+        if (forceToast) {
+          showToast(resp.status === 401 || resp.status === 403
+            ? "⚠ Token GitHub không hợp lệ hoặc thiếu quyền đọc du_an_3!"
+            : `⚠ Không tải được từ GitHub (${resp.status}).`);
         }
         return false;
       }
+      const json = await resp.json();
+      const remoteSha = String((json && json.sha) || "");
+      const localSha = localStorage.getItem(GH_LAST_SHA_KEY) || "";
+      const hasLocalSaved = Boolean(localStorage.getItem(STORAGE_KEY));
 
-      if (json && json.updated_at) {
+      if (!forceToast && remoteSha && remoteSha === localSha && hasLocalSaved) {
+        return false;
+      }
+
+      if (!json || !json.content) return false;
+      const decodedText = base64ToUtf8(json.content);
+      const parsedCfg = parseProfileConfigJsText(decodedText);
+      if (!parsedCfg) {
+        if (forceToast) showToast("File profile-config.js trên GitHub chưa có thay đổi JSON mới.");
+        return false;
+      }
+
+      await applyRemoteConfigObject(parsedCfg);
+      if (remoteSha) {
         try {
-          localStorage.setItem(CLOUD_VERSION_KEY, String(json.updated_at));
+          localStorage.setItem(GH_LAST_SHA_KEY, remoteSha);
         } catch (_err) {
           // Bỏ qua lỗi localStorage
         }
       }
-      if (showSuccessToast && $("toast")) {
-        showToast("☁️ Đã đồng bộ tức thì lên điện thoại, máy tính & web công khai!");
+      if (forceToast && $("toast")) {
+        showToast("⬇️ Đã đồng bộ bản mới nhất từ GitHub về máy này!");
       }
       return true;
     } catch (_err) {
-      if (showSuccessToast && $("toast")) {
-        showToast("⚠ Mạng chập chờn chưa đẩy lên Cloud được — đã lưu tạm trên máy.");
+      if (forceToast && $("toast")) {
+        showToast("⚠ Lỗi mạng khi lấy dữ liệu từ GitHub.");
       }
       return false;
     }
   }
 
-  function scheduleCloudPush(immediate = false) {
-    if (!getCloudSyncConfig() || !canEditMode()) return;
-    if (cloudPushTimer) {
-      clearTimeout(cloudPushTimer);
-      cloudPushTimer = null;
+  async function syncPublicProfileConfig() {
+    if (canEditMode() && getGitHubToken()) {
+      return pullFromGitHubRepo(false);
     }
-    if (immediate) {
-      pushConfigToCloud({ showSuccessToast: true });
-      return;
+    if (canEditMode() || typeof fetch !== "function" || isLocalOwnerEnvironment()) {
+      return false;
     }
-    cloudPushTimer = setTimeout(() => {
-      cloudPushTimer = null;
-      pushConfigToCloud({ showSuccessToast: false });
-    }, 450);
-  }
-
-  async function syncConfigFromCloud() {
-    const cfg = getCloudSyncConfig();
-    if (!cfg) return false;
+    const meta = getGitHubSyncMeta();
+    const path = meta ? `./${meta.filePath}` : "./profile-config.js";
     try {
-      const headResp = await supabaseRequest("/rest/v1/bio_state?id=eq.main&select=updated_at");
-      if (!headResp || !headResp.ok) return false;
-      const headRows = await headResp.json();
-      if (!Array.isArray(headRows) || headRows.length === 0 || !headRows[0].updated_at) {
-        return false;
-      }
-
-      const remoteUpdatedAt = String(headRows[0].updated_at);
-      const localVersion = localStorage.getItem(CLOUD_VERSION_KEY) || "";
-      const hasLocalSaved = Boolean(localStorage.getItem(STORAGE_KEY));
-      if (remoteUpdatedAt === localVersion && hasLocalSaved) {
-        return false;
-      }
-
-      const fullResp = await supabaseRequest("/rest/v1/bio_state?id=eq.main&select=data,updated_at");
-      if (!fullResp || !fullResp.ok) return false;
-      const fullRows = await fullResp.json();
-      if (!Array.isArray(fullRows) || !fullRows[0] || !fullRows[0].data || !fullRows[0].data.profile) {
-        return false;
-      }
-
-      const d = fullRows[0].data;
-      const base = cloneData(DEFAULT_CONFIG);
-      const localOwner = isLocalOwnerEnvironment();
-      activeConfig = {
-        ...base,
-        ...d,
-        cloudSync: cloneData(base.cloudSync || { supabaseUrl: "", supabaseAnonKey: "" }),
-        ownerPinHash: base.ownerPinHash || "",
-        showEditButton: localOwner ? Boolean(d.showEditButton) : Boolean(base.showEditButton),
-        customStyle: { ...(base.customStyle || {}), ...(d.customStyle || {}) },
-        driveLibrary: { ...(base.driveLibrary || {}), ...(d.driveLibrary || {}) },
-        showcase: { ...(base.showcase || {}), ...(d.showcase || {}) },
-        music: { ...(base.music || {}), ...(d.music || {}) },
-      };
-
-      const mu = activeConfig.music;
-      if (mu && mu.enabled && typeof mu.src === "string" && mu.src.startsWith("data:")) {
-        const blob = dataUrlToBlob(mu.src);
-        if (blob) {
-          const cleanName = ((mu.title || "nhac_nen").replace(/[^\w.-]+/g, "_") || "nhac_nen") + ".mp3";
-          if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
-            URL.revokeObjectURL(localTempAudioUrl);
-          }
-          localTempAudioUrl = URL.createObjectURL(blob);
-          localTempAudioName = cleanName;
-          await saveAudioBlobToIdb(blob, cleanName, mu.src);
-        }
-      } else if (!mu || !mu.enabled || !mu.src || /^https?:\/\//i.test(String(mu.src || ""))) {
-        if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
-          URL.revokeObjectURL(localTempAudioUrl);
-        }
-        localTempAudioUrl = null;
-        localTempAudioName = "";
-        await clearAudioBlobFromIdb();
-      }
-
-      try {
-        localStorage.setItem(CLOUD_VERSION_KEY, String(fullRows[0].updated_at || remoteUpdatedAt));
-      } catch (_err) {
-        // Bỏ qua lỗi localStorage
-      }
-      persistPreviewConfig({ skipCloudPush: true });
-      renderAll();
+      const resp = await fetch(path, { cache: "no-cache" });
+      if (!resp.ok) return false;
+      const text = await resp.text();
+      const parsed = parseProfileConfigJsText(text);
+      if (!parsed) return false;
+      await applyRemoteConfigObject(parsed);
       return true;
     } catch (_err) {
       return false;
@@ -597,8 +743,8 @@
       }
     }
 
-    if (!options.skipCloudPush && canEditMode() && getCloudSyncConfig()) {
-      scheduleCloudPush(Boolean(options.immediateSync));
+    if (!options.skipGitHubPush && !options.skipCloudPush && canEditMode() && getGitHubToken()) {
+      scheduleGitHubPush(Boolean(options.immediateSync));
     }
   }
 
@@ -916,24 +1062,13 @@
   function restoreOwnerSession() {
     if (isLocalOwnerEnvironment()) {
       sessionOwnerUnlocked = true;
-      try {
-        if (typeof sessionStorage !== "undefined") {
-          sessionOwnerPin = sessionStorage.getItem(OWNER_PIN_SESSION_KEY) || "";
-        }
-      } catch (_err) {
-        sessionOwnerPin = "";
-      }
       return;
     }
     const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
+    if (!expectedHash) return;
     try {
-      if (typeof sessionStorage !== "undefined") {
-        const storedSession = sessionStorage.getItem(OWNER_SESSION_KEY) || "";
-        const storedPin = sessionStorage.getItem(OWNER_PIN_SESSION_KEY) || "";
-        if ((expectedHash && storedSession === expectedHash) || (getCloudSyncConfig() && storedSession && storedPin)) {
-          sessionOwnerUnlocked = true;
-          sessionOwnerPin = storedPin;
-        }
+      if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(OWNER_SESSION_KEY) === expectedHash) {
+        sessionOwnerUnlocked = true;
       }
     } catch (_err) {
       // Bỏ qua lỗi đọc sessionStorage
@@ -962,7 +1097,7 @@
     $("btn-edit-avatar").classList.toggle("hidden", !canEdit);
     $("btn-save-top").classList.toggle("hidden", !canEdit);
     if ($("btn-save-top-label")) {
-      $("btn-save-top-label").textContent = getCloudSyncConfig() ? "☁️ Đồng bộ" : "💾 Lưu";
+      $("btn-save-top-label").textContent = getGitHubToken() ? "☁️ GitHub" : "☁️ Đồng bộ";
     }
     $("btn-quick-add-link").classList.toggle("hidden", !canEdit);
     $("btn-quick-add-drive").classList.toggle("hidden", !canEdit);
@@ -2254,46 +2389,12 @@
     };
   }
 
-  async function applyEditorToPreview() {
+  function applyEditorToPreview() {
     if (!requireOwnerMode()) return;
-    const newPin = $("ed-owner-pin") ? $("ed-owner-pin").value.trim() : "";
-    const clearPin = $("ed-clear-owner-pin") ? $("ed-clear-owner-pin").checked : false;
-    const cloudCfg = getCloudSyncConfig();
-    if (cloudCfg && clearPin) {
-      showToast("Khi dùng đồng bộ Supabase Cloud, cần giữ Mật khẩu Chủ trang để bảo vệ quyền sửa.");
-      if ($("ed-clear-owner-pin")) $("ed-clear-owner-pin").checked = false;
-    }
-
     activeConfig = collectEditorConfig();
-
-    if (cloudCfg && newPin && newPin.length >= 4 && sessionOwnerPin && newPin !== sessionOwnerPin) {
-      try {
-        const resp = await supabaseRequest("/rest/v1/rpc/change_bio_pin", {
-          method: "POST",
-          body: JSON.stringify({ p_old_pin: sessionOwnerPin, p_new_pin: newPin }),
-        });
-        if (resp && resp.ok) {
-          sessionOwnerPin = newPin;
-          const newHash = sha256Hex(newPin);
-          activeConfig.ownerPinHash = newHash;
-          try {
-            if (typeof sessionStorage !== "undefined") {
-              sessionStorage.setItem(OWNER_SESSION_KEY, newHash);
-              sessionStorage.setItem(OWNER_PIN_SESSION_KEY, newPin);
-            }
-          } catch (_err) {
-            // Bỏ qua lỗi sessionStorage
-          }
-          showToast("Đã đổi Mật khẩu Chủ trang đồng bộ trên cả điện thoại & máy tính!");
-        }
-      } catch (_err) {
-        // Bỏ qua nếu offline
-      }
-    }
-
     persistPreviewConfig({ immediateSync: true });
     renderAll();
-    if (!cloudCfg) {
+    if (!getGitHubToken()) {
       showToast("Đã cập nhật giao diện xem trước!");
     }
   }
@@ -2547,7 +2648,7 @@
       loop: $("mu-loop").checked,
       autoplayOnInteract: $("mu-autoplay").checked,
     };
-    persistPreviewConfig();
+    persistPreviewConfig({ immediateSync: true });
     renderAll();
     $("music-dialog").close();
 
@@ -2662,7 +2763,7 @@
             loop: $("mu-loop").checked,
             autoplayOnInteract: $("mu-autoplay").checked,
           };
-          persistPreviewConfig();
+          persistPreviewConfig({ immediateSync: true });
           renderAll();
           $("music-dialog").close();
           showToast(`${parsed.provider} chặn trình duyệt tách thẳng sang .MP3 — đã tự đưa vào khung phát nhạc nhúng!`);
@@ -2764,13 +2865,7 @@
     $("btn-music-edit-inline").addEventListener("click", openMusicDialog);
     $("btn-music-edit-embed").addEventListener("click", openMusicDialog);
     $("btn-music-empty-add").addEventListener("click", openMusicDialog);
-    $("btn-save-top").addEventListener("click", () => {
-      if (getCloudSyncConfig()) {
-        pushConfigToCloud({ showSuccessToast: true });
-      } else {
-        downloadConfigFile();
-      }
-    });
+    $("btn-save-top").addEventListener("click", openGitHubSyncDialog);
     $("btn-open-editor").addEventListener("click", openEditor);
     $("btn-quick-add-link").addEventListener("click", () => openQuickLinkDialog(-1));
     $("btn-quick-add-drive").addEventListener("click", () => openQuickDriveDialog(-1));
@@ -2820,7 +2915,7 @@
       } else {
         activeConfig.showcase.items.push(entry);
       }
-      persistPreviewConfig();
+      persistPreviewConfig({ immediateSync: true });
       renderAll();
       $("quick-showcase-dialog").close();
       if (alsoDownloadFile) {
@@ -3005,7 +3100,7 @@
         loop: $("mu-loop").checked,
         autoplayOnInteract: $("mu-autoplay").checked,
       };
-      persistPreviewConfig();
+      persistPreviewConfig({ immediateSync: true });
       renderAll();
       $("music-dialog").close();
       if (alsoDownloadFile) {
@@ -3052,7 +3147,7 @@
       } else {
         activeConfig.links.push(entry);
       }
-      persistPreviewConfig();
+      persistPreviewConfig({ immediateSync: true });
       renderAll();
       $("quick-link-dialog").close();
       if (alsoDownloadFile) {
@@ -3096,7 +3191,7 @@
       } else {
         activeConfig.driveLibrary.items.push(entry);
       }
-      persistPreviewConfig();
+      persistPreviewConfig({ immediateSync: true });
       renderAll();
       $("quick-drive-dialog").close();
       if (alsoDownloadFile) {
@@ -3238,7 +3333,7 @@
     $("btn-reset-default").addEventListener("click", () => {
       if (!requireOwnerMode()) return;
       localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem(CLOUD_VERSION_KEY);
+      localStorage.removeItem(GH_LAST_SHA_KEY);
       if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
         URL.revokeObjectURL(localTempAudioUrl);
       }
@@ -3257,40 +3352,16 @@
       e.preventDefault();
       const pin = $("owner-pin-input").value.trim();
       const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
-      const cloudCfg = getCloudSyncConfig();
-      if (!expectedHash && !cloudCfg) {
+      if (!expectedHash) {
         $("owner-auth-dialog").close();
         return;
       }
 
-      let ok = false;
-      if (cloudCfg) {
-        try {
-          const resp = await supabaseRequest("/rest/v1/rpc/verify_bio_pin", {
-            method: "POST",
-            body: JSON.stringify({ p_pin: pin }),
-          });
-          if (resp && resp.ok) {
-            const val = await resp.json();
-            ok = val === true;
-          } else if (expectedHash) {
-            ok = sha256Hex(pin) === expectedHash;
-          }
-        } catch (_err) {
-          if (expectedHash) ok = sha256Hex(pin) === expectedHash;
-        }
-      } else {
-        ok = sha256Hex(pin) === expectedHash;
-      }
-
-      if (ok) {
+      if (sha256Hex(pin) === expectedHash) {
         sessionOwnerUnlocked = true;
-        sessionOwnerPin = pin;
-        const hashVal = sha256Hex(pin);
         try {
           if (typeof sessionStorage !== "undefined") {
-            sessionStorage.setItem(OWNER_SESSION_KEY, expectedHash || hashVal);
-            sessionStorage.setItem(OWNER_PIN_SESSION_KEY, pin);
+            sessionStorage.setItem(OWNER_SESSION_KEY, expectedHash);
           }
         } catch (_err) {
           // Bỏ qua lỗi sessionStorage
@@ -3299,16 +3370,74 @@
         $("owner-auth-error").classList.add("hidden");
         $("owner-auth-dialog").close();
         renderAll();
-        if (pendingCloudPushAfterAuth) {
-          pendingCloudPushAfterAuth = false;
-          pushConfigToCloud({ showSuccessToast: true });
+        if (getGitHubToken()) {
+          await pullFromGitHubRepo(false);
+          showToast("Đã mở quyền Chủ trang & đồng bộ GitHub!");
         } else {
-          showToast(cloudCfg ? "Đã mở quyền Chủ trang — mọi thay đổi sẽ tự đồng bộ 1 giây!" : "Đã mở quyền Chủ trang (Lưu / Xóa / Sửa)!");
+          showToast("Đã mở quyền Chủ trang! Bấm '☁️ Đồng bộ' trên góc để kết nối GitHub.");
         }
       } else {
         $("owner-auth-error").textContent = "Mật khẩu chưa đúng — khách xem chỉ được truy cập liên kết và mua hàng.";
         $("owner-auth-error").classList.remove("hidden");
       }
+    });
+
+    $("github-sync-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!requireOwnerMode()) return;
+      const rawToken = $("gh-token-input").value.trim();
+      if (!rawToken) {
+        showToast("Hãy dán mã GitHub Token vào ô trước.");
+        return;
+      }
+      const meta = getGitHubSyncMeta();
+      if (!meta) return;
+
+      const btn = $("btn-gh-save-token");
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang kiểm tra...";
+      try {
+        const resp = await githubGetFileInfo(meta, rawToken);
+        if (!resp.ok && resp.status !== 404) {
+          showToast(resp.status === 401 || resp.status === 403
+            ? "⚠ Token không hợp lệ hoặc thiếu quyền Contents (Read and write) cho repo du_an_3!"
+            : `⚠ Không kết nối được GitHub (${resp.status}).`);
+          return;
+        }
+        localStorage.setItem(GH_TOKEN_KEY, rawToken);
+        $("gh-token-input").value = "";
+        refreshGitHubDialogStatus();
+        renderAll();
+        showToast("✅ Đã lưu Token & kết nối GitHub thành công!");
+      } catch (_err) {
+        showToast("⚠ Lỗi mạng khi kiểm tra GitHub Token.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+
+    $("btn-gh-push-now").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
+      pushToGitHubRepo({ showToastOnSuccess: true });
+    });
+
+    $("btn-gh-pull-now").addEventListener("click", async () => {
+      if (!requireOwnerMode()) return;
+      await pullFromGitHubRepo(true);
+    });
+
+    $("btn-gh-download-backup").addEventListener("click", downloadConfigFile);
+
+    $("btn-gh-clear-token").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
+      localStorage.removeItem(GH_TOKEN_KEY);
+      localStorage.removeItem(GH_LAST_SHA_KEY);
+      $("gh-token-input").value = "";
+      refreshGitHubDialogStatus();
+      renderAll();
+      showToast("Đã xóa GitHub Token khỏi thiết bị này.");
     });
 
     $("btn-export-sync-download").addEventListener("click", () => {
@@ -3366,7 +3495,7 @@
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get("edit") !== "1") return;
     const expectedHash = String((DEFAULT_CONFIG && DEFAULT_CONFIG.ownerPinHash) || "").trim();
-    if (expectedHash || getCloudSyncConfig()) {
+    if (expectedHash) {
       $("owner-pin-input").value = "";
       $("owner-auth-error").classList.add("hidden");
       $("owner-auth-dialog").showModal();
@@ -3392,7 +3521,7 @@
     if (urlParams.get("export") === "1") {
       promptExportSyncIfRequested();
     } else {
-      await syncConfigFromCloud();
+      await syncPublicProfileConfig();
     }
   });
 })();

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261130g">
+  <link rel="stylesheet" href="styles.css?v=20261130h">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -955,6 +955,44 @@
     </div>
   </dialog>
 
+  <!-- Hộp thoại Đồng Bộ GitHub (Điện thoại <-> Máy tính <-> Khách xem) -->
+  <dialog id="github-sync-dialog" class="modal-dialog" aria-labelledby="github-sync-title">
+    <form class="modal-box" id="github-sync-form">
+      <div class="modal-header">
+        <div>
+          <h3 id="github-sync-title">☁️ Đồng Bộ Trực Tiếp Lên GitHub</h3>
+          <p class="modal-sub">Sửa trên điện thoại hay máy tính đều đẩy thẳng lên kho <code>daohonhu2006/du_an_3</code>.</p>
+        </div>
+        <button type="button" class="modal-close" data-close-dialog="github-sync-dialog" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body quick-form-body">
+        <p id="gh-sync-status" class="modal-desc"></p>
+
+        <div class="avatar-editor-row">
+          <a class="secondary-btn" href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener noreferrer">
+            🔑 Tạo Token GitHub
+          </a>
+          <button type="button" id="btn-gh-download-backup" class="secondary-btn">💾 Tải file dự phòng</button>
+        </div>
+
+        <p class="modal-hint left-hint">
+          Cách lấy Token (chỉ làm 1 lần): Mở link 🔑 trên → đặt tên bất kỳ → <strong>Repository access</strong> chọn <strong>Only select repositories → du_an_3</strong> → mục <strong>Permissions → Contents</strong> chọn <strong>Read and write</strong> → bấm <strong>Generate token</strong> rồi dán vào đây trên điện thoại &amp; máy tính.
+        </p>
+
+        <div class="avatar-editor-row">
+          <input type="password" id="gh-token-input" class="grow" autocomplete="off" placeholder="Dán mã github_pat_... hoặc ghp_...">
+          <button type="submit" id="btn-gh-save-token" class="primary-btn">✅ Lưu Token</button>
+        </div>
+
+        <div class="quick-form-actions">
+          <button type="button" id="btn-gh-clear-token" class="secondary-btn">🗑 Xóa Token</button>
+          <button type="button" id="btn-gh-pull-now" class="secondary-btn">⬇️ Lấy bản mới về</button>
+          <button type="button" id="btn-gh-push-now" class="primary-btn">☁️ Đẩy lên GitHub ngay</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Đĩa nhạc xoay nổi góc màn hình kiểu TikTok -->
   <button type="button" id="floating-music-disc" class="floating-music-disc hidden" title="Bật / Tạm dừng nhạc nền" aria-label="Bật hoặc tạm dừng nhạc nền">
     <span class="floating-disc-inner">
@@ -968,7 +1006,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261130g"></script>
-  <script src="app.js?v=20261130g"></script>
+  <script src="profile-config.js?v=20261130h"></script>
+  <script src="app.js?v=20261130h"></script>
 </body>
 </html>
