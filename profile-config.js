@@ -82,22 +82,6 @@ window.PROFILE_CONFIG = {
       "subtitle": "Kết bạn, nhắn tin và cập nhật bài viết mới",
       "url": "https://www.facebook.com/share/1FE3xGx1Z3/",
       "highlight": false
-    },
-    {
-      "id": "link-zalo",
-      "platform": "zalo",
-      "title": "Nhắn Tin Qua Zalo",
-      "subtitle": "Liên hệ hỏi bài & trao đổi tài liệu nhanh",
-      "url": "https://zalo.me/0900000000",
-      "highlight": false
-    },
-    {
-      "id": "link-instagram",
-      "platform": "instagram",
-      "title": "Instagram",
-      "subtitle": "Ảnh & Story hằng ngày",
-      "url": "https://www.instagram.com/",
-      "highlight": false
     }
   ],
   "about": {
