@@ -81,7 +81,7 @@ window.PROFILE_CONFIG = {
       "title": "Facebook Cá Nhân",
       "subtitle": "Kết bạn, nhắn tin và cập nhật bài viết mới",
       "url": "https://www.facebook.com/share/1FE3xGx1Z3/",
-      "highlight": false
+      "highlight": true
     }
   ],
   "about": {
