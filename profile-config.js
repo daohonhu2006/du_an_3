@@ -98,14 +98,6 @@ window.PROFILE_CONFIG = {
       "subtitle": "Ảnh & Story hằng ngày",
       "url": "https://www.instagram.com/",
       "highlight": false
-    },
-    {
-      "id": "link-youtube",
-      "platform": "youtube",
-      "title": "Kênh YouTube",
-      "subtitle": "Video hướng dẫn & chia sẻ chi tiết",
-      "url": "https://www.youtube.com/",
-      "highlight": false
     }
   ],
   "about": {
