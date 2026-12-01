@@ -96,6 +96,10 @@
   let ghPushBusy = false;
   let ghPushQueued = false;
   let ghPushQueuedToast = false;
+  let syncLabelResetTimer = null;
+  let lastPullCheckAt = 0;
+  let musicDialogAddMode = false;
+  const idbTrackBlobs = {};
 
   const $ = (id) => document.getElementById(id);
 
@@ -518,7 +522,43 @@
     });
 
     const mu = cfg.music;
-    if (mu && typeof mu.src === "string" && mu.src) {
+    if (mu && Array.isArray(mu.tracks) && mu.tracks.length > 0) {
+      const keptTracks = [];
+      for (const tr of mu.tracks) {
+        if (!tr || typeof tr.src !== "string") continue;
+        const cached = tr.id && idbTrackBlobs[tr.id] ? idbTrackBlobs[tr.id] : null;
+        const isLocalMarker =
+          tr.src.startsWith(IDB_SRC_PREFIX) ||
+          (cached && tr.src === cached.name) ||
+          (localTempAudioName && tr.src === localTempAudioName);
+        if (isLocalMarker) {
+          const blob = (cached && cached.blob) || idbAudioBlob;
+          if (blob && blob.size <= MAX_EMBED_AUDIO_BYTES) {
+            try {
+              const dataUrl = await blobToDataUrl(blob);
+              keptTracks.push({ ...tr, src: dataUrl });
+            } catch (_err) {
+              // Bỏ qua bài lỗi đọc
+            }
+          } else if ($("toast") && blob) {
+            showToast("⚠ File nhạc > 3.4MB quá nặng để nhúng trực tiếp — hãy up lên Google Drive rồi dán link file Drive vào mục 🎵 Nhạc (hỗ trợ 50MB+). Các mục khác vẫn được lưu!");
+          }
+        } else {
+          keptTracks.push(tr);
+        }
+      }
+      mu.tracks = keptTracks;
+      mu.activeTrackIndex = Math.max(0, Math.min(keptTracks.length - 1, Number(mu.activeTrackIndex) || 0));
+      const cur = keptTracks[mu.activeTrackIndex] || null;
+      if (cur) {
+        mu.title = cur.title || mu.title;
+        mu.artist = cur.artist ?? mu.artist;
+        mu.src = cur.src;
+      } else {
+        mu.src = "";
+        mu.enabled = false;
+      }
+    } else if (mu && typeof mu.src === "string" && mu.src) {
       const isLocalMarker =
         mu.src.startsWith(IDB_SRC_PREFIX) ||
         (localTempAudioName && mu.src === localTempAudioName);
@@ -555,6 +595,26 @@
     return resp;
   }
 
+  function setSyncTopLabel(text, resetAfterMs = 0) {
+    const el = $("btn-save-top-label");
+    if (!el) return;
+    if (syncLabelResetTimer) {
+      clearTimeout(syncLabelResetTimer);
+      syncLabelResetTimer = null;
+    }
+    el.textContent = text;
+    if (resetAfterMs > 0) {
+      syncLabelResetTimer = setTimeout(() => {
+        syncLabelResetTimer = null;
+        if ($("btn-save-top-label")) {
+          $("btn-save-top-label").textContent = vercelServerSyncReady
+            ? "☁️ Vercel+GH"
+            : (getGitHubToken() ? "☁️ GitHub" : "☁️ Đồng bộ");
+        }
+      }, resetAfterMs);
+    }
+  }
+
   async function pushToGitHubRepo({ showToastOnSuccess = false } = {}) {
     const meta = getGitHubSyncMeta();
     const token = getGitHubToken();
@@ -578,6 +638,9 @@
     }
 
     ghPushBusy = true;
+    const startedAt = Date.now();
+    let pushedOk = false;
+    setSyncTopLabel("⏳ Đang lưu...");
     try {
       const publishCfg = await buildPublishableConfig();
       const fileContent = serializeConfigFile(publishCfg);
@@ -639,9 +702,12 @@
             // Bỏ qua lỗi localStorage
           }
         }
+        pushedOk = true;
         refreshGitHubDialogStatus();
+        const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000).toFixed(1);
+        setSyncTopLabel(`✓ Đã lưu (${elapsedSec}s)`, 2500);
         if (showToastOnSuccess && $("toast")) {
-          showToast("☁️ Đã lưu qua Vercel → GitHub! Trang web tự cập nhật trong vài giây.");
+          showToast(`☁️ Đã lưu & đồng bộ qua Vercel trong ${elapsedSec}s!`);
         }
         return true;
       }
@@ -707,9 +773,12 @@
             // Bỏ qua lỗi localStorage
           }
         }
+        pushedOk = true;
         refreshGitHubDialogStatus();
+        const elapsedSec = Math.max(0.1, (Date.now() - startedAt) / 1000).toFixed(1);
+        setSyncTopLabel(`✓ Đã lưu (${elapsedSec}s)`, 2500);
         if (showToastOnSuccess && $("toast")) {
-          showToast("☁️ Đã đẩy lên GitHub! Điện thoại/máy tính đồng bộ ngay, web khách cập nhật sau ~15-40 giây.");
+          showToast(`☁️ Đã đẩy lên GitHub trong ${elapsedSec}s! Điện thoại & máy tính đồng bộ ngay.`);
         }
         return true;
       }
@@ -721,6 +790,11 @@
       return false;
     } finally {
       ghPushBusy = false;
+      if (!pushedOk) {
+        setSyncTopLabel(
+          vercelServerSyncReady ? "☁️ Vercel+GH" : (getGitHubToken() ? "☁️ GitHub" : "☁️ Đồng bộ")
+        );
+      }
       if (ghPushQueued) {
         const toastFlag = ghPushQueuedToast;
         ghPushQueued = false;
@@ -743,7 +817,7 @@
     ghPushTimer = setTimeout(() => {
       ghPushTimer = null;
       pushToGitHubRepo({ showToastOnSuccess: true });
-    }, 1200);
+    }, 250);
   }
 
   async function applyRemoteConfigObject(d) {
@@ -870,6 +944,7 @@
         }
       }
       refreshGitHubDialogStatus();
+      if (canEditMode()) renderAll();
       if (forceToast && $("toast")) {
         showToast("⬇️ Đã đồng bộ bản mới nhất từ GitHub qua Vercel!");
       }
@@ -886,7 +961,7 @@
     if (canEditMode() && getGitHubToken()) {
       return pullFromGitHubRepo(false);
     }
-    if (isVercelBackendHost() || vercelServerSyncReady) {
+    if (!isLocalOwnerEnvironment()) {
       const synced = await pullFromVercelApi(false);
       if (synced) return true;
     }
@@ -908,6 +983,26 @@
     }
   }
 
+  function hasAnyOpenDialog() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return false;
+    const dialogs = document.querySelectorAll("dialog[open]");
+    return Boolean(dialogs && dialogs.length > 0);
+  }
+
+  async function pullLatestSilent() {
+    const now = Date.now();
+    if (ghPushBusy || hasAnyOpenDialog() || isLocalOwnerEnvironment()) return false;
+    if (now - lastPullCheckAt < 2500) return false;
+    lastPullCheckAt = now;
+    if (canEditMode() && getGitHubToken()) {
+      return pullFromGitHubRepo(false);
+    }
+    if (isVercelBackendHost() || vercelServerSyncReady) {
+      return pullFromVercelApi(false);
+    }
+    return false;
+  }
+
   function notifyLocalSave(baseMsg) {
     if (hasActiveGitHubSync()) {
       showToast(`${baseMsg} Đang đẩy lên GitHub/web...`);
@@ -919,6 +1014,24 @@
   function persistPreviewConfig(options = {}) {
     const storageCopy = cloneData(activeConfig);
     const mu = storageCopy && storageCopy.music;
+    if (mu && Array.isArray(mu.tracks)) {
+      mu.tracks.forEach((tr) => {
+        if (!tr || typeof tr.src !== "string" || !tr.src) return;
+        const cached = tr.id && idbTrackBlobs[tr.id] ? idbTrackBlobs[tr.id] : null;
+        if (cached && cached.name && tr.src === cached.name) {
+          tr.src = IDB_SRC_PREFIX + cached.name;
+        } else if (tr.src.startsWith("data:") && tr.src.length > 150000) {
+          const blob = (cached && cached.blob) || dataUrlToBlob(tr.src);
+          const fallbackName =
+            (cached && cached.name) ||
+            `${(tr.title || "nhac_nen").replace(/[^\w.-]+/g, "_") || "nhac_nen"}.mp3`;
+          if (blob) {
+            saveRecordToIdb("track_" + (tr.id || "main"), { name: fallbackName, blob });
+            tr.src = IDB_SRC_PREFIX + fallbackName;
+          }
+        }
+      });
+    }
     if (mu && typeof mu.src === "string" && mu.src) {
       const matchesIdbTemp = localTempAudioUrl && localTempAudioName && mu.src === localTempAudioName;
       const matchesIdbData = idbAudioDataUrl && mu.src === idbAudioDataUrl;
@@ -993,6 +1106,17 @@
     }
 
     const mu = activeConfig && activeConfig.music;
+    if (mu && Array.isArray(mu.tracks) && mu.tracks.length > 0) {
+      for (const tr of mu.tracks) {
+        if (tr && tr.id && typeof tr.src === "string" && tr.src.startsWith(IDB_SRC_PREFIX)) {
+          const tRec = await loadRecordFromIdb("track_" + tr.id);
+          if (tRec && tRec.blob) {
+            const url = URL.createObjectURL(tRec.blob);
+            idbTrackBlobs[tr.id] = { url, name: tRec.name || tr.src.slice(IDB_SRC_PREFIX.length), blob: tRec.blob };
+          }
+        }
+      }
+    }
     const rawSrc = mu && typeof mu.src === "string" ? mu.src.trim() : "";
     const isIdbMarker = rawSrc.startsWith(IDB_SRC_PREFIX);
     const needsIdb =
@@ -1690,6 +1814,8 @@
       return {
         mode: "embed",
         provider: "Google Drive",
+        driveId: gdMatch[1],
+        downloadUrl: `https://drive.google.com/uc?export=download&id=${gdMatch[1]}`,
         embedUrl: `https://drive.google.com/file/d/${gdMatch[1]}/preview`,
         height: 140,
       };
@@ -1737,7 +1863,144 @@
     });
   }
 
-  function renderMusicSection(music) {
+  function normalizeMusicConfig(rawMusic) {
+    const mu = rawMusic && typeof rawMusic === "object" ? rawMusic : {};
+    let tracks = Array.isArray(mu.tracks)
+      ? mu.tracks.filter((t) => t && typeof t === "object" && String(t.src || "").trim())
+      : [];
+    if (tracks.length === 0 && String(mu.src || "").trim()) {
+      tracks = [
+        {
+          id: "trk-main",
+          title: mu.title || "Bài hát yêu thích",
+          artist: mu.artist || "",
+          src: String(mu.src || "").trim(),
+        },
+      ];
+    }
+    const maxIdx = Math.max(0, tracks.length - 1);
+    const activeIdx = Number.isInteger(Number(mu.activeTrackIndex))
+      ? Math.max(0, Math.min(maxIdx, Number(mu.activeTrackIndex)))
+      : 0;
+    const activeTrack = tracks[activeIdx] || null;
+    if (activeTrack) {
+      mu.title = activeTrack.title || mu.title || "Bài hát yêu thích";
+      mu.artist = activeTrack.artist ?? mu.artist ?? "";
+      mu.src = activeTrack.src || mu.src || "";
+    }
+    mu.tracks = tracks;
+    mu.activeTrackIndex = activeIdx;
+    return mu;
+  }
+
+  function resolveTrackPlaybackSrc(trackOrSrc, trackId = "") {
+    const raw = typeof trackOrSrc === "string" ? trackOrSrc : String((trackOrSrc && trackOrSrc.src) || "");
+    if (trackId && idbTrackBlobs[trackId] && idbTrackBlobs[trackId].url && (raw === idbTrackBlobs[trackId].name || raw.startsWith(IDB_SRC_PREFIX))) {
+      return idbTrackBlobs[trackId].url;
+    }
+    if (localTempAudioUrl && localTempAudioName && (raw === localTempAudioName || raw.startsWith(IDB_SRC_PREFIX))) {
+      return localTempAudioUrl;
+    }
+    return raw;
+  }
+
+  function switchMusicTrack(nextIndex, autoPlay = true) {
+    if (!activeConfig.music) return;
+    const mu = normalizeMusicConfig(activeConfig.music);
+    if (!mu.tracks.length) return;
+    const idx = ((nextIndex % mu.tracks.length) + mu.tracks.length) % mu.tracks.length;
+    const tr = mu.tracks[idx];
+    mu.activeTrackIndex = idx;
+    mu.title = tr.title || "Bài hát";
+    mu.artist = tr.artist || "";
+    mu.src = tr.src || "";
+    mu.enabled = true;
+    renderMusicSection(mu);
+    if (autoPlay) {
+      const audioEl = $("bio-audio-el");
+      const parsed = parseMusicSource(resolveTrackPlaybackSrc(tr, tr.id));
+      if (parsed.mode === "audio" && audioEl && audioEl.src) {
+        audioEl.currentTime = 0;
+        audioEl.play().catch(() => {});
+      }
+    }
+  }
+
+  function renderMusicPlaylist(mu, canEdit) {
+    const wrap = $("music-playlist");
+    if (!wrap) return;
+    wrap.replaceChildren();
+    const tracks = Array.isArray(mu.tracks) ? mu.tracks : [];
+    if (tracks.length < 2) {
+      wrap.classList.add("hidden");
+      return;
+    }
+    wrap.classList.remove("hidden");
+    tracks.forEach((tr, idx) => {
+      const row = document.createElement("div");
+      row.className = "music-track-row";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "music-track-btn" + (idx === mu.activeTrackIndex ? " active" : "");
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "music-track-name";
+      nameSpan.textContent = `${idx === mu.activeTrackIndex ? "▶ " : `${idx + 1}. `}${tr.title || "Bài hát"}${tr.artist ? " — " + tr.artist : ""}`;
+
+      const badge = document.createElement("span");
+      badge.textContent = idx === mu.activeTrackIndex ? "Đang chọn" : "Nghe";
+      btn.appendChild(nameSpan);
+      btn.appendChild(badge);
+      btn.addEventListener("click", () => switchMusicTrack(idx, true));
+      row.appendChild(btn);
+
+      if (canEdit) {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "music-track-del";
+        delBtn.title = "Xóa bài này khỏi danh sách";
+        delBtn.setAttribute("aria-label", `Xóa ${tr.title || "bài hát"}`);
+        delBtn.textContent = "🗑";
+        delBtn.addEventListener("click", () => {
+          mu.tracks.splice(idx, 1);
+          if (mu.tracks.length === 0) {
+            mu.enabled = false;
+            mu.src = "";
+            mu.activeTrackIndex = 0;
+          } else {
+            mu.activeTrackIndex = Math.min(mu.activeTrackIndex, mu.tracks.length - 1);
+            const nextTr = mu.tracks[mu.activeTrackIndex];
+            mu.title = nextTr.title || "Bài hát";
+            mu.artist = nextTr.artist || "";
+            mu.src = nextTr.src || "";
+          }
+          persistPreviewConfig({ immediateSync: true });
+          renderMusicSection(mu);
+          showToast("Đã xóa bài khỏi danh sách phát!");
+        });
+        row.appendChild(delBtn);
+      }
+
+      wrap.appendChild(row);
+    });
+  }
+
+  function applyDownloadButtonState(btn, url, title) {
+    if (!btn) return;
+    if (url) {
+      const cleanName = ((title || "nhac_nen").replace(/[^\w.-]+/g, "_") || "nhac_nen") + ".mp3";
+      btn.href = url;
+      btn.setAttribute("download", cleanName);
+      btn.classList.remove("hidden");
+    } else {
+      btn.classList.add("hidden");
+      btn.removeAttribute("href");
+    }
+  }
+
+  function renderMusicSection(rawMusic) {
+    const music = normalizeMusicConfig(rawMusic);
     const sec = $("music-section");
     const playerCard = $("music-player-card");
     const embedCard = $("music-embed-card");
@@ -1745,12 +2008,13 @@
     const floatDisc = $("floating-music-disc");
     const audioEl = $("bio-audio-el");
     const canEdit = canEditMode();
+    const activeTrack = music.tracks[music.activeTrackIndex] || null;
+    const trackCount = music.tracks.length;
 
     syncDiscCoverImages();
 
-    const parsed = parseMusicSource(
-      localTempAudioUrl && localTempAudioName && music.src === localTempAudioName ? localTempAudioUrl : music.src
-    );
+    const resolvedSrc = resolveTrackPlaybackSrc(activeTrack || music.src, activeTrack && activeTrack.id);
+    const parsed = parseMusicSource(resolvedSrc);
 
     if (!music.enabled || parsed.mode === "none" || parsed.mode === "unsupported") {
       if (!audioEl.paused) audioEl.pause();
@@ -1759,6 +2023,7 @@
       floatDisc.classList.add("hidden");
       floatDisc.classList.remove("is-playing");
       $("music-embed-frame-wrap").replaceChildren();
+      if ($("music-playlist")) $("music-playlist").classList.add("hidden");
 
       if (parsed.pendingIdb) {
         sec.classList.add("hidden");
@@ -1775,6 +2040,7 @@
 
     sec.classList.remove("hidden");
     emptyBtn.classList.add("hidden");
+    renderMusicPlaylist(music, canEdit);
 
     if (parsed.mode === "embed") {
       if (!audioEl.paused) audioEl.pause();
@@ -1784,6 +2050,8 @@
       embedCard.classList.remove("hidden");
       $("music-embed-title").textContent = `${music.title || parsed.provider}${music.artist ? " — " + music.artist : ""}`;
       $("btn-music-edit-embed").classList.toggle("hidden", !canEdit);
+      if ($("btn-music-add-embed")) $("btn-music-add-embed").classList.toggle("hidden", !canEdit);
+      applyDownloadButtonState($("btn-music-embed-download"), parsed.downloadUrl || "", music.title);
 
       const wrap = $("music-embed-frame-wrap");
       const currentIframe = wrap.querySelector("iframe");
@@ -1809,8 +2077,12 @@
     $("music-title-display").textContent = music.title || "Nhạc nền";
     $("music-artist-display").textContent = music.artist ? `• ${music.artist}` : "";
     $("btn-music-edit-inline").classList.toggle("hidden", !canEdit);
+    if ($("btn-music-add-inline")) $("btn-music-add-inline").classList.toggle("hidden", !canEdit);
+    if ($("btn-music-prev")) $("btn-music-prev").classList.toggle("hidden", trackCount < 2);
+    if ($("btn-music-next")) $("btn-music-next").classList.toggle("hidden", trackCount < 2);
+    applyDownloadButtonState($("btn-music-download"), parsed.audioUrl, music.title);
 
-    audioEl.loop = music.loop !== false;
+    audioEl.loop = trackCount < 2 ? music.loop !== false : false;
     if (currentAudioKey !== parsed.audioUrl) {
       currentAudioKey = parsed.audioUrl;
       audioEl.src = parsed.audioUrl;
@@ -2963,29 +3235,40 @@
     }
   }
 
-  function openMusicDialog() {
+  function openMusicDialog(addNew = false) {
     if (!requireOwnerMode()) return;
-    const mu = activeConfig.music || {};
-    const initialSrc = String(mu.src || "");
+    musicDialogAddMode = Boolean(addNew);
+    const mu = normalizeMusicConfig(activeConfig.music || {});
     if ($("btn-mu-open-drive")) {
       const drvUrl = sanitizeUrl(activeConfig.driveLibrary && activeConfig.driveLibrary.mainFolderUrl);
       if (drvUrl) $("btn-mu-open-drive").href = drvUrl;
     }
-    $("mu-enabled").checked = initialSrc ? mu.enabled !== false : true;
-    $("mu-title").value = mu.title || "";
-    $("mu-artist").value = mu.artist || "";
-    $("mu-src").value = initialSrc.startsWith(IDB_SRC_PREFIX) ? initialSrc.slice(IDB_SRC_PREFIX.length) : initialSrc;
-    $("mu-loop").checked = mu.loop !== false;
-    $("mu-autoplay").checked = Boolean(mu.autoplayOnInteract);
-
-    const previewUrl = localTempAudioUrl && localTempAudioName && ($("mu-src").value === localTempAudioName || initialSrc.startsWith(IDB_SRC_PREFIX))
-      ? localTempAudioUrl
-      : sanitizeAudioSrc($("mu-src").value);
-    const parsed = parseMusicSource(previewUrl);
-    if (parsed.mode === "audio") {
-      setDialogMusicPreview(parsed.audioUrl);
-    } else {
+    if (musicDialogAddMode) {
+      $("mu-enabled").checked = true;
+      $("mu-title").value = "";
+      $("mu-artist").value = "";
+      $("mu-src").value = "";
+      $("mu-loop").checked = mu.loop !== false;
+      $("mu-autoplay").checked = Boolean(mu.autoplayOnInteract);
       setDialogMusicPreview("");
+    } else {
+      const initialSrc = String(mu.src || "");
+      $("mu-enabled").checked = initialSrc ? mu.enabled !== false : true;
+      $("mu-title").value = mu.title || "";
+      $("mu-artist").value = mu.artist || "";
+      $("mu-src").value = initialSrc.startsWith(IDB_SRC_PREFIX) ? initialSrc.slice(IDB_SRC_PREFIX.length) : initialSrc;
+      $("mu-loop").checked = mu.loop !== false;
+      $("mu-autoplay").checked = Boolean(mu.autoplayOnInteract);
+
+      const previewUrl = localTempAudioUrl && localTempAudioName && ($("mu-src").value === localTempAudioName || initialSrc.startsWith(IDB_SRC_PREFIX))
+        ? localTempAudioUrl
+        : sanitizeAudioSrc($("mu-src").value);
+      const parsed = parseMusicSource(previewUrl);
+      if (parsed.mode === "audio") {
+        setDialogMusicPreview(parsed.audioUrl);
+      } else {
+        setDialogMusicPreview("");
+      }
     }
     updateMusicSourceHint();
     $("music-dialog").showModal();
@@ -3222,9 +3505,23 @@
     $("btn-open-theme").addEventListener("click", openThemeDialog);
     $("btn-open-music").addEventListener("click", openMusicDialog);
     $("btn-edit-avatar").addEventListener("click", openMediaDialog);
-    $("btn-music-edit-inline").addEventListener("click", openMusicDialog);
-    $("btn-music-edit-embed").addEventListener("click", openMusicDialog);
-    $("btn-music-empty-add").addEventListener("click", openMusicDialog);
+    $("btn-music-edit-inline").addEventListener("click", () => openMusicDialog(false));
+    $("btn-music-edit-embed").addEventListener("click", () => openMusicDialog(false));
+    $("btn-music-empty-add").addEventListener("click", () => openMusicDialog(false));
+    if ($("btn-music-add-inline")) $("btn-music-add-inline").addEventListener("click", () => openMusicDialog(true));
+    if ($("btn-music-add-embed")) $("btn-music-add-embed").addEventListener("click", () => openMusicDialog(true));
+    if ($("btn-music-prev")) {
+      $("btn-music-prev").addEventListener("click", () => {
+        const mu = normalizeMusicConfig(activeConfig.music || {});
+        switchMusicTrack(mu.activeTrackIndex - 1, true);
+      });
+    }
+    if ($("btn-music-next")) {
+      $("btn-music-next").addEventListener("click", () => {
+        const mu = normalizeMusicConfig(activeConfig.music || {});
+        switchMusicTrack(mu.activeTrackIndex + 1, true);
+      });
+    }
     $("btn-save-top").addEventListener("click", openGitHubSyncDialog);
     $("btn-open-editor").addEventListener("click", openEditor);
     $("btn-quick-add-link").addEventListener("click", () => openQuickLinkDialog(-1));
@@ -3330,6 +3627,10 @@
       playBtn.textContent = "▶";
       playerCard.classList.remove("is-playing");
       $("floating-music-disc").classList.remove("is-playing");
+      const mu = normalizeMusicConfig(activeConfig.music || {});
+      if (mu.tracks.length >= 2 && mu.loop !== false) {
+        switchMusicTrack(mu.activeTrackIndex + 1, true);
+      }
     });
     audioEl.addEventListener("loadedmetadata", () => {
       timeEl.textContent = `${formatAudioTime(0)} / ${formatAudioTime(audioEl.duration)}`;
@@ -3435,7 +3736,7 @@
       updateMusicSourceHint();
     });
 
-    async function saveMusicFromDialog(alsoDownloadFile) {
+    async function saveMusicFromDialog(alsoDownloadFile, forceAppend = false) {
       if (!requireOwnerMode()) return;
       const srcVal = $("mu-src").value.trim();
       if (localTempAudioUrl && localTempAudioName && srcVal === localTempAudioName && !idbConfirmedSaved) {
@@ -3448,8 +3749,11 @@
         showToast(parsed.message);
         return;
       }
+      const appendMode = Boolean(forceAppend || musicDialogAddMode);
+      musicDialogAddMode = false;
       const nextEnabled = $("mu-enabled").checked && Boolean(srcVal);
-      if (!nextEnabled || !srcVal || /^https?:\/\//i.test(srcVal)) {
+
+      if (!nextEnabled && !appendMode) {
         if (localTempAudioUrl && localTempAudioUrl !== previewMp3BlobUrl) {
           URL.revokeObjectURL(localTempAudioUrl);
         }
@@ -3464,11 +3768,47 @@
         }
       }
 
+      const prevMu = normalizeMusicConfig(activeConfig.music || {});
+      const tracks = cloneData(prevMu.tracks || []);
+      let nextIdx = prevMu.activeTrackIndex || 0;
+      const entryTitle = $("mu-title").value.trim() || "Bài hát yêu thích";
+      const entryArtist = $("mu-artist").value.trim();
+
+      if (srcVal) {
+        if (appendMode || tracks.length === 0) {
+          const newTrack = {
+            id: "trk-" + Date.now(),
+            title: entryTitle,
+            artist: entryArtist,
+            src: srcVal,
+          };
+          if (localTempAudioUrl && idbAudioBlob && (srcVal === localTempAudioName || srcVal.startsWith(IDB_SRC_PREFIX))) {
+            idbTrackBlobs[newTrack.id] = { url: localTempAudioUrl, name: localTempAudioName, blob: idbAudioBlob };
+            saveRecordToIdb("track_" + newTrack.id, { name: localTempAudioName, blob: idbAudioBlob });
+          }
+          tracks.push(newTrack);
+          nextIdx = tracks.length - 1;
+        } else {
+          const curId = (tracks[nextIdx] && tracks[nextIdx].id) || "trk-main";
+          tracks[nextIdx] = {
+            id: curId,
+            title: entryTitle,
+            artist: entryArtist,
+            src: srcVal,
+          };
+          if (localTempAudioUrl && idbAudioBlob && (srcVal === localTempAudioName || srcVal.startsWith(IDB_SRC_PREFIX))) {
+            idbTrackBlobs[curId] = { url: localTempAudioUrl, name: localTempAudioName, blob: idbAudioBlob };
+          }
+        }
+      }
+
       activeConfig.music = {
         enabled: nextEnabled,
-        title: $("mu-title").value.trim() || "Bài hát yêu thích",
-        artist: $("mu-artist").value.trim(),
+        title: entryTitle,
+        artist: entryArtist,
         src: srcVal,
+        tracks,
+        activeTrackIndex: nextIdx,
         loop: $("mu-loop").checked,
         autoplayOnInteract: $("mu-autoplay").checked,
       };
@@ -3486,7 +3826,7 @@
           }
         }
         if (activeConfig.music.enabled) {
-          notifyLocalSave("Đã lưu bài hát!");
+          notifyLocalSave(appendMode ? `Đã thêm bài mới (${tracks.length} bài)!` : "Đã lưu bài hát!");
         } else {
           notifyLocalSave("Đã tắt nhạc nền!");
         }
@@ -3495,9 +3835,12 @@
 
     $("music-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      saveMusicFromDialog(false);
+      saveMusicFromDialog(false, false);
     });
-    $("btn-mu-save-download").addEventListener("click", () => saveMusicFromDialog(true));
+    if ($("btn-mu-add-to-list")) {
+      $("btn-mu-add-to-list").addEventListener("click", () => saveMusicFromDialog(false, true));
+    }
+    $("btn-mu-save-download").addEventListener("click", () => saveMusicFromDialog(true, false));
 
     function saveQuickLink(alsoDownloadFile) {
       if (!requireOwnerMode()) return;
@@ -3968,13 +4311,19 @@
       promptOwnerUnlockIfRequested();
     }
     await restoreAudioFromIdb();
-    if (canEditMode()) {
-      await probeVercelSyncStatus();
-    }
     if (urlParams.get("export") === "1") {
       promptExportSyncIfRequested();
     } else {
       await syncPublicProfileConfig();
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        pullLatestSilent();
+      }
+    });
+    window.addEventListener("focus", () => {
+      pullLatestSilent();
+    });
   });
 })();

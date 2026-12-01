@@ -1895,7 +1895,8 @@ body {
 .music-controls-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .music-play-btn {
@@ -1958,7 +1959,70 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.music-embed-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.music-playlist {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.music-track-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.music-track-btn {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-item);
+  background: var(--bg-item);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.music-track-btn.active {
+  border-color: var(--accent-1);
+  background: var(--highlight-bg);
+}
+
+.music-track-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music-track-del {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: var(--bg-item);
+  color: #ef4444;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .music-embed-title {
