@@ -50,8 +50,13 @@
   const IDB_NAME = "du_an_3_bio_db";
   const IDB_STORE = "media";
   const IDB_AUDIO_KEY = "bg_music";
+  const IDB_BG_KEY = "bg_image";
+  const IDB_CONFIG_KEY = "config_snapshot";
   const IDB_SRC_PREFIX = "__idb__:";
-  const MAX_EMBED_AUDIO_BYTES = 4 * 1024 * 1024;
+  const IDB_BG_MARKER = "__idb_bg__";
+  const MAX_EMBED_AUDIO_BYTES = Math.round(3.4 * 1024 * 1024);
+  const MAX_LOCAL_AUDIO_BYTES = 50 * 1024 * 1024;
+  const REMOTE_VERCEL_SYNC_URL = "https://duan3-nine.vercel.app/api/sync";
   const OWNER_SESSION_KEY = "du_an_3_owner_session_v1";
   const OWNER_PIN_SESSION_KEY = "du_an_3_owner_pin_v1";
   const OWNER_LOCAL_HASH_KEY = "du_an_3_owner_local_hash_v1";
@@ -347,6 +352,39 @@
     return job;
   }
 
+  function saveRecordToIdb(key, payload) {
+    return openMediaDb().then((db) => {
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).put({ key, payload, updatedAt: Date.now() });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_err) {
+          resolve(false);
+        }
+      });
+    });
+  }
+
+  function loadRecordFromIdb(key) {
+    return openMediaDb().then((db) => {
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => resolve(req.result ? req.result.payload : null);
+          req.onerror = () => resolve(null);
+        } catch (_err) {
+          resolve(null);
+        }
+      });
+    });
+  }
+
   function utf8ToBase64(str) {
     const bytes = encodeUtf8Bytes(str);
     let bin = "";
@@ -412,17 +450,21 @@
     return !isLocalOwnerEnvironment() && !/\.github\.io$/i.test(host);
   }
 
+  function getVercelSyncApiUrl() {
+    return isVercelBackendHost() ? "./api/sync" : REMOTE_VERCEL_SYNC_URL;
+  }
+
   function hasActiveGitHubSync() {
     return Boolean(getGitHubToken() || vercelServerSyncReady);
   }
 
   async function probeVercelSyncStatus() {
-    if (vercelProbeDone || !isVercelBackendHost() || typeof fetch !== "function") {
+    if (vercelProbeDone || isLocalOwnerEnvironment() || typeof fetch !== "function") {
       return vercelServerSyncReady;
     }
     vercelProbeDone = true;
     try {
-      const resp = await fetch("./api/sync?status=1", { cache: "no-store" });
+      const resp = await fetch(`${getVercelSyncApiUrl()}?status=1`, { cache: "no-store" });
       if (resp && resp.ok) {
         const json = await resp.json();
         vercelServerSyncReady = Boolean(json && json.hasServerToken);
@@ -490,7 +532,7 @@
           }
         } else {
           if ($("toast") && idbAudioBlob) {
-            showToast("⚠ Bài hát > 4MB quá nặng để đẩy qua API GitHub — hãy chọn bài <= 4MB hoặc link nhạc. Các mục khác vẫn được đẩy!");
+            showToast("⚠ File nhạc > 3.4MB quá nặng để nhúng trực tiếp — hãy up lên Google Drive rồi dán link file Drive vào mục 🎵 Nhạc (hỗ trợ 50MB+). Các mục khác vẫn được lưu!");
           }
           mu.src = "";
           mu.enabled = false;
@@ -541,14 +583,20 @@
       const fileContent = serializeConfigFile(publishCfg);
 
       if (!token && vercelServerSyncReady) {
-        const vResp = await fetch("./api/sync", {
+        const apiEndpoint = getVercelSyncApiUrl();
+        const postBodyText = JSON.stringify({
+          pin: sessionOwnerPin,
+          content: fileContent,
+          message: "Update bio config from Vercel editor",
+        });
+        if (encodeUtf8Bytes(postBodyText).length > 4.45 * 1024 * 1024) {
+          showToast("⚠ Tổng dữ liệu vượt 4.5MB (giới hạn Vercel) — hãy dùng link Google Drive cho bài hát hoặc dán GitHub Token ở nút '☁️ Đồng bộ'!");
+          return false;
+        }
+        const vResp = await fetch(apiEndpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            pin: sessionOwnerPin,
-            content: fileContent,
-            message: "Update bio config from Vercel editor",
-          }),
+          body: postBodyText,
         });
         let vJson = null;
         try {
@@ -557,6 +605,10 @@
           vJson = null;
         }
         if (!vResp.ok) {
+          if (vResp.status === 413) {
+            showToast("⚠ Dữ liệu vượt 4.5MB (giới hạn Vercel) — hãy dùng link nhạc Google Drive hoặc dán GitHub Token ở nút '☁️ Đồng bộ'!");
+            return false;
+          }
           if (vResp.status === 401 || (vJson && vJson.error === "INVALID_OWNER_PIN")) {
             sessionOwnerPin = "";
             try {
@@ -788,9 +840,9 @@
   }
 
   async function pullFromVercelApi(forceToast = false) {
-    if (!isVercelBackendHost() || typeof fetch !== "function") return false;
+    if (isLocalOwnerEnvironment() || typeof fetch !== "function") return false;
     try {
-      const resp = await fetch(`./api/sync?latest=1&t=${Date.now()}`, { cache: "no-store" });
+      const resp = await fetch(`${getVercelSyncApiUrl()}?latest=1&t=${Date.now()}`, { cache: "no-store" });
       if (!resp || !resp.ok) return false;
       const json = await resp.json();
       if (!json || !json.hasServerToken) return false;
@@ -834,7 +886,7 @@
     if (canEditMode() && getGitHubToken()) {
       return pullFromGitHubRepo(false);
     }
-    if (isVercelBackendHost()) {
+    if (isVercelBackendHost() || vercelServerSyncReady) {
       const synced = await pullFromVercelApi(false);
       if (synced) return true;
     }
@@ -856,6 +908,14 @@
     }
   }
 
+  function notifyLocalSave(baseMsg) {
+    if (hasActiveGitHubSync()) {
+      showToast(`${baseMsg} Đang đẩy lên GitHub/web...`);
+    } else {
+      showToast(`${baseMsg} (Đã lưu trên máy này — bấm '☁️ Đồng bộ' ở góc trên để đẩy lên web cho máy khác thấy).`);
+    }
+  }
+
   function persistPreviewConfig(options = {}) {
     const storageCopy = cloneData(activeConfig);
     const mu = storageCopy && storageCopy.music;
@@ -864,15 +924,7 @@
       const matchesIdbData = idbAudioDataUrl && mu.src === idbAudioDataUrl;
       if ((idbConfirmedSaved || idbAudioBlob) && idbAudioName && (matchesIdbTemp || matchesIdbData)) {
         mu.src = IDB_SRC_PREFIX + idbAudioName;
-      }
-    }
-
-    let savedLocal = false;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy));
-      savedLocal = true;
-    } catch (_err) {
-      if (mu && typeof mu.src === "string" && mu.src.startsWith("data:")) {
+      } else if (mu.src.startsWith("data:") && mu.src.length > 150000) {
         const blob = idbAudioBlob || dataUrlToBlob(mu.src);
         const fallbackName =
           idbAudioName ||
@@ -881,16 +933,34 @@
         if (blob) {
           saveAudioBlobToIdb(blob, fallbackName, mu.src);
           mu.src = IDB_SRC_PREFIX + fallbackName;
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy));
-            savedLocal = true;
-          } catch (_err2) {
-            // Tiếp tục xuống thông báo bên dưới
-          }
+        }
+      }
+    }
+
+    saveRecordToIdb(IDB_CONFIG_KEY, storageCopy);
+
+    let savedLocal = false;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy));
+      savedLocal = true;
+    } catch (_err) {
+      if (
+        storageCopy &&
+        storageCopy.customStyle &&
+        typeof storageCopy.customStyle.bgImage === "string" &&
+        storageCopy.customStyle.bgImage.startsWith("data:")
+      ) {
+        saveRecordToIdb(IDB_BG_KEY, storageCopy.customStyle.bgImage);
+        storageCopy.customStyle.bgImage = IDB_BG_MARKER;
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy));
+          savedLocal = true;
+        } catch (_err2) {
+          // Bỏ qua nếu vẫn quá lớn; IndexedDB config_snapshot vẫn giữ
         }
       }
       if (!savedLocal && $("toast")) {
-        showToast("⚠ Bộ nhớ trình duyệt bị đầy do ảnh quá nặng — hãy dùng ảnh nhẹ hơn hoặc bấm '💾 Tải profile-config.js'.");
+        showToast("⚠ Ảnh quá nặng cho bộ nhớ nhanh — đã sao lưu sang IndexedDB. Hãy dùng ảnh nhẹ hơn hoặc link Google Drive.");
       }
     }
 
@@ -900,6 +970,28 @@
   }
 
   async function restoreAudioFromIdb() {
+    if (!localStorage.getItem(STORAGE_KEY)) {
+      const snap = await loadRecordFromIdb(IDB_CONFIG_KEY);
+      if (snap && typeof snap === "object" && snap.profile) {
+        activeConfig = {
+          ...cloneData(DEFAULT_CONFIG),
+          ...snap,
+          githubSync: cloneData(DEFAULT_CONFIG.githubSync || snap.githubSync || {}),
+          customStyle: { ...(DEFAULT_CONFIG.customStyle || {}), ...(snap.customStyle || {}) },
+          driveLibrary: { ...(DEFAULT_CONFIG.driveLibrary || {}), ...(snap.driveLibrary || {}) },
+          showcase: { ...(DEFAULT_CONFIG.showcase || {}), ...(snap.showcase || {}) },
+          music: { ...(DEFAULT_CONFIG.music || {}), ...(snap.music || {}) },
+        };
+        renderAll();
+      }
+    }
+
+    if (activeConfig && activeConfig.customStyle && activeConfig.customStyle.bgImage === IDB_BG_MARKER) {
+      const bgVal = await loadRecordFromIdb(IDB_BG_KEY);
+      activeConfig.customStyle.bgImage = typeof bgVal === "string" ? bgVal : "";
+      renderAll();
+    }
+
     const mu = activeConfig && activeConfig.music;
     const rawSrc = mu && typeof mu.src === "string" ? mu.src.trim() : "";
     const isIdbMarker = rawSrc.startsWith(IDB_SRC_PREFIX);
@@ -1581,6 +1673,25 @@
         provider: "SoundCloud",
         embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(src)}&color=%2300d2d3&auto_play=false`,
         height: 166,
+      };
+    }
+
+    // Google Drive (hỗ trợ phát file nhạc 50MB+ từ Drive)
+    if (/drive\.google\.com\/drive\/folders\//i.test(src)) {
+      return {
+        mode: "unsupported",
+        message: "Đây là link thư mục Drive — hãy bấm vào đúng 1 bài hát (.mp3 / .mp4) trên Drive → Chia sẻ → Sao chép đường liên kết (có /file/d/...).",
+      };
+    }
+    const gdMatch =
+      src.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,})/i) ||
+      src.match(/drive\.(?:google|usercontent\.google)\.com\/.*[?&]id=([A-Za-z0-9_-]{10,})/i);
+    if (gdMatch) {
+      return {
+        mode: "embed",
+        provider: "Google Drive",
+        embedUrl: `https://drive.google.com/file/d/${gdMatch[1]}/preview`,
+        height: 140,
       };
     }
 
@@ -2581,6 +2692,7 @@
       customStyle,
       showEditButton: $("ed-show-edit").checked,
       ownerPinHash: nextOwnerPinHash,
+      githubSync: cloneData((activeConfig && activeConfig.githubSync) || (DEFAULT_CONFIG && DEFAULT_CONFIG.githubSync) || {}),
       profile: {
         name: $("ed-name").value.trim() || "Tên Của Bạn",
         handle: $("ed-handle").value.trim(),
@@ -2623,7 +2735,7 @@
     persistPreviewConfig({ immediateSync: true });
     renderAll();
     if (!hasActiveGitHubSync()) {
-      showToast("Đã cập nhật giao diện xem trước!");
+      notifyLocalSave("Đã cập nhật thông tin!");
     }
   }
 
@@ -2825,25 +2937,29 @@
     const val = $("mu-src").value.trim();
     const hint = $("mu-source-hint");
     if (!val) {
-      hint.textContent = "Dán link .mp4/.mp3 trực tiếp rồi bấm '🔄 Chuyển MP3 & Phát luôn', hoặc dán link YouTube / Spotify / SoundCloud rồi bấm '✔ Lưu & Phát nhạc'.";
+      hint.textContent = "Khuyên dùng cho bài 50MB+: up bài hát lên Google Drive (chế độ Ai có liên kết đều xem được) rồi dán link /file/d/... vào đây! Hoặc chọn file từ máy (tối đa 50MB).";
       return;
     }
     const useTemp = localTempAudioUrl && localTempAudioName && val === localTempAudioName;
     const parsed = parseMusicSource(useTemp ? localTempAudioUrl : val);
     if (parsed.mode === "embed") {
-      hint.textContent = `ℹ Link ${parsed.provider} phát qua khung ${parsed.provider} nhúng (YouTube/Spotify chặn trình duyệt tách thẳng sang .MP3). Muốn dùng đĩa xoay MP3, hãy chọn file từ máy hoặc link .mp3/.mp4 trực tiếp.`;
+      if (parsed.provider === "Google Drive") {
+        hint.textContent = "✓ Link Google Drive hợp lệ (phát được file 50MB+ trên mọi thiết bị & lưu web siêu nhẹ). Nhớ bật quyền 'Bất kỳ ai có đường liên kết' trên Drive rồi bấm '✔ Lưu & Phát nhạc'!";
+      } else {
+        hint.textContent = `ℹ Link ${parsed.provider} phát qua khung ${parsed.provider} nhúng (YouTube/Spotify chặn trình duyệt tách thẳng sang .MP3). Muốn phát file 50MB dùng link Google Drive hoặc chọn file từ máy.`;
+      }
     } else if (parsed.mode === "unsupported") {
       hint.textContent = `⚠ ${parsed.message}`;
     } else if (parsed.mode === "audio") {
       if (val.startsWith("data:") || useTemp) {
-        hint.textContent = "✓ Bài hát được lưu cố định trên trình duyệt máy bạn. Muốn người xem khác mở link cũng nghe được, hãy bấm '💾 Lưu & Tải config' để đẩy lên GitHub.";
+        hint.textContent = "✓ File nhạc từ máy (<= 3.4MB có thể đồng bộ trực tiếp lên web; file 3.4MB–50MB lưu phát ngay trên máy này — để mọi người cùng nghe bài 50MB hãy up lên Google Drive rồi dán link /file/d/...!).";
       } else if (/\.mp4(\?|$)/i.test(val)) {
         hint.textContent = "ℹ Link MP4 trực tiếp — bấm '🔄 Chuyển MP3 & Phát luôn' để đổi sang MP3 và lưu phát ngay!";
       } else {
-        hint.textContent = "✓ Nguồn âm thanh trực tiếp — sẵn sàng lưu cố định và phát trên Bio.";
+        hint.textContent = "✓ Nguồn âm thanh trực tiếp — sẵn sàng lưu và phát trên Bio.";
       }
     } else {
-      hint.textContent = "⚠ Đường dẫn chưa hợp lệ — hãy dán link https://... hoặc tên file (.mp3/.mp4/.wav/.m4a).";
+      hint.textContent = "⚠ Đường dẫn chưa hợp lệ — hãy dán link Google Drive (/file/d/...), YouTube, Spotify hoặc link .mp3/.mp4.";
     }
   }
 
@@ -2851,6 +2967,10 @@
     if (!requireOwnerMode()) return;
     const mu = activeConfig.music || {};
     const initialSrc = String(mu.src || "");
+    if ($("btn-mu-open-drive")) {
+      const drvUrl = sanitizeUrl(activeConfig.driveLibrary && activeConfig.driveLibrary.mainFolderUrl);
+      if (drvUrl) $("btn-mu-open-drive").href = drvUrl;
+    }
     $("mu-enabled").checked = initialSrc ? mu.enabled !== false : true;
     $("mu-title").value = mu.title || "";
     $("mu-artist").value = mu.artist || "";
@@ -2924,6 +3044,10 @@
 
   async function handleMusicFileSelect(file) {
     if (!file) return;
+    if (file.size > MAX_LOCAL_AUDIO_BYTES) {
+      showToast(`⚠ File ${(file.size / 1048576).toFixed(1)}MB vượt giới hạn 50MB trên máy — hãy up lên Google Drive rồi dán link /file/d/... vào ô nhạc!`);
+      return;
+    }
     lastPickedMediaFile = file;
     const baseName = file.name.replace(/\.[^.]+$/, "");
     const curTitle = $("mu-title").value.trim();
@@ -2998,7 +3122,11 @@
           persistPreviewConfig({ immediateSync: true });
           renderAll();
           $("music-dialog").close();
-          showToast(`${parsed.provider} chặn trình duyệt tách thẳng sang .MP3 — đã tự đưa vào khung phát nhạc nhúng!`);
+          notifyLocalSave(
+            parsed.provider === "Google Drive"
+              ? "Đã gắn nhạc Google Drive (hỗ trợ 50MB+)!"
+              : `${parsed.provider} phát qua khung nhúng!`
+          );
           return;
         }
         if (parsed.mode === "unsupported") {
@@ -3236,7 +3364,7 @@
     $("md-bg-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
       e.target.value = "";
-      resizeImageToDataUrl(file, 1440, false, 0.82, (dataUrl) => {
+      resizeImageToDataUrl(file, 960, false, 0.74, (dataUrl) => {
         $("md-bg-url").value = dataUrl;
         syncMediaDialogToConfig();
         showToast("Đã cập nhật ảnh nền!");
@@ -3261,13 +3389,14 @@
       syncMediaDialogToConfig();
       persistPreviewConfig({ immediateSync: true });
       $("media-dialog").close();
-      showToast("Đã lưu ảnh & đồng bộ lên web!");
+      notifyLocalSave("Đã lưu ảnh!");
     });
     $("btn-md-save-config").addEventListener("click", downloadConfigFile);
 
     // Hộp thoại Cài Bài Hát
     $("mu-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
+      e.target.value = "";
       handleMusicFileSelect(file);
     });
     $("btn-mu-convert-mp3").addEventListener("click", convertCurrentSourceToMp3);
@@ -3356,7 +3485,11 @@
             audioEl.play().catch(() => {});
           }
         }
-        showToast(activeConfig.music.enabled ? "Đã lưu bài hát cố định trên trình duyệt & đưa vào phát nhạc!" : "Đã tắt nhạc nền!");
+        if (activeConfig.music.enabled) {
+          notifyLocalSave("Đã lưu bài hát!");
+        } else {
+          notifyLocalSave("Đã tắt nhạc nền!");
+        }
       }
     }
 
@@ -3396,7 +3529,7 @@
       if (alsoDownloadFile) {
         downloadConfigFile();
       } else {
-        showToast(editingLinkIndex >= 0 ? "Đã cập nhật liên kết!" : "Đã thêm liên kết mới!");
+        notifyLocalSave(editingLinkIndex >= 0 ? "Đã cập nhật liên kết!" : "Đã thêm liên kết mới!");
       }
     }
 
@@ -3493,7 +3626,7 @@
     $("th-bg-image-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
       e.target.value = "";
-      resizeImageToDataUrl(file, 1440, false, 0.82, (dataUrl) => {
+      resizeImageToDataUrl(file, 960, false, 0.74, (dataUrl) => {
         $("th-bg-image").value = dataUrl;
         syncThemeDialogToConfig();
         showToast("Đã chèn ảnh nền trang Bio!");
@@ -3511,7 +3644,7 @@
       syncThemeDialogToConfig();
       persistPreviewConfig({ immediateSync: true });
       $("theme-dialog").close();
-      showToast("Đã lưu màu & nền lên web!");
+      notifyLocalSave("Đã lưu màu & nền!");
     });
 
     $("btn-theme-save-config").addEventListener("click", downloadConfigFile);

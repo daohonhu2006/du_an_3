@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261201d">
+  <link rel="stylesheet" href="styles.css?v=20261201e">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -859,9 +859,9 @@
         </div>
 
         <label class="field">
-          <span>Dán link bài hát (Link .mp4 / .mp3 trực tiếp hoặc YouTube / Spotify / SoundCloud)</span>
+          <span>Dán link bài hát (Link file Google Drive hỗ trợ tới 50MB+, hoặc .mp3/.mp4 / YouTube / Spotify)</span>
           <div class="avatar-editor-row">
-            <input type="text" id="mu-src" class="grow" placeholder="https://.../video.mp4 hoặc link YouTube / Spotify / .mp3">
+            <input type="text" id="mu-src" class="grow" placeholder="https://drive.google.com/file/d/.../view hoặc YouTube / Spotify / .mp3">
             <button type="button" id="btn-mu-convert-mp3" class="primary-btn" title="Chuyển link/file MP4 sang MP3 rồi phát ngay trên Bio">
               🔄 Chuyển MP3 &amp; Phát luôn
             </button>
@@ -871,9 +871,12 @@
 
         <div class="avatar-editor-row">
           <label class="secondary-btn file-btn grow">
-            📁 Hoặc chọn file .mp4 / .mp3 có sẵn trên máy
+            📁 Chọn file từ máy (tối đa 50MB)
             <input type="file" id="mu-file" accept="audio/*,video/mp4,video/webm,.mp4,.mp3,.wav,.m4a,.ogg" hidden>
           </label>
+          <a id="btn-mu-open-drive" class="secondary-btn" href="https://drive.google.com/drive/folders/1uVWWCtWW6CWi2sYUFqXUCzj4-Gw2BKbk?usp=sharing" target="_blank" rel="noopener noreferrer">
+            ☁️ Mở Drive up bài 50MB
+          </a>
         </div>
 
         <p id="mu-source-hint" class="modal-hint left-hint"></p>
@@ -1062,7 +1065,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261201d"></script>
-  <script src="app.js?v=20261201d"></script>
+  <script src="profile-config.js?v=20261201e"></script>
+  <script src="app.js?v=20261201e"></script>
 </body>
 </html>
