@@ -80,7 +80,7 @@ window.PROFILE_CONFIG = {
       "platform": "facebook",
       "title": "Facebook Cá Nhân",
       "subtitle": "Kết bạn, nhắn tin và cập nhật bài viết mới",
-      "url": "https://www.facebook.com/",
+      "url": "https://www.facebook.com/share/1FE3xGx1Z3/",
       "highlight": false
     },
     {
