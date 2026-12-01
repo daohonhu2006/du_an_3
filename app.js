@@ -447,7 +447,7 @@
       statusEl.textContent = `Chưa nhập GitHub Token trên máy này (${repoLabel}). Dán Token vào đây (hoặc đặt biến GITHUB_TOKEN trên Vercel) để tự động đồng bộ điện thoại ↔ máy tính.`;
     }
     if ($("btn-gh-push-now")) $("btn-gh-push-now").disabled = !(token || vercelServerSyncReady);
-    if ($("btn-gh-pull-now")) $("btn-gh-pull-now").disabled = !token;
+    if ($("btn-gh-pull-now")) $("btn-gh-pull-now").disabled = !(token || vercelServerSyncReady);
     if ($("btn-gh-clear-token")) $("btn-gh-clear-token").disabled = !token;
   }
 
@@ -781,9 +781,56 @@
     }
   }
 
+  async function pullFromVercelApi(forceToast = false) {
+    if (!isVercelBackendHost() || typeof fetch !== "function") return false;
+    try {
+      const resp = await fetch(`./api/sync?latest=1&t=${Date.now()}`, { cache: "no-store" });
+      if (!resp || !resp.ok) return false;
+      const json = await resp.json();
+      if (!json || !json.hasServerToken) return false;
+      vercelServerSyncReady = true;
+      vercelProbeDone = true;
+
+      if (!json.ok || !json.config) {
+        if (forceToast) showToast("Chưa có dữ liệu đồng bộ mới trên GitHub.");
+        return false;
+      }
+
+      const remoteSha = String(json.sha || "");
+      const localSha = localStorage.getItem(GH_LAST_SHA_KEY) || "";
+      const hasLocalSaved = Boolean(localStorage.getItem(STORAGE_KEY));
+      if (!forceToast && remoteSha && remoteSha === localSha && hasLocalSaved) {
+        return true;
+      }
+
+      await applyRemoteConfigObject(json.config);
+      if (remoteSha) {
+        try {
+          localStorage.setItem(GH_LAST_SHA_KEY, remoteSha);
+        } catch (_err) {
+          // Bỏ qua lỗi localStorage
+        }
+      }
+      refreshGitHubDialogStatus();
+      if (forceToast && $("toast")) {
+        showToast("⬇️ Đã đồng bộ bản mới nhất từ GitHub qua Vercel!");
+      }
+      return true;
+    } catch (_err) {
+      if (forceToast && $("toast")) {
+        showToast("⚠ Chưa kéo được dữ liệu mới từ Vercel.");
+      }
+      return false;
+    }
+  }
+
   async function syncPublicProfileConfig() {
     if (canEditMode() && getGitHubToken()) {
       return pullFromGitHubRepo(false);
+    }
+    if (isVercelBackendHost()) {
+      const synced = await pullFromVercelApi(false);
+      if (synced) return true;
     }
     if (canEditMode() || typeof fetch !== "function" || isLocalOwnerEnvironment()) {
       return false;
@@ -3485,6 +3532,7 @@
           pendingGitHubPushAfterAuth = false;
           pushToGitHubRepo({ showToastOnSuccess: true });
         } else if (vercelServerSyncReady) {
+          await pullFromVercelApi(false);
           showToast("Đã mở quyền Chủ trang — tự động đồng bộ Vercel ↔ GitHub!");
         } else if (getGitHubToken()) {
           await pullFromGitHubRepo(false);
@@ -3541,7 +3589,11 @@
 
     $("btn-gh-pull-now").addEventListener("click", async () => {
       if (!requireOwnerMode()) return;
-      await pullFromGitHubRepo(true);
+      if (getGitHubToken()) {
+        await pullFromGitHubRepo(true);
+      } else if (vercelServerSyncReady) {
+        await pullFromVercelApi(true);
+      }
     });
 
     $("btn-gh-download-backup").addEventListener("click", downloadConfigFile);

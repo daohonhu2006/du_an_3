@@ -13,21 +13,29 @@ function safeHashEqual(a, b) {
   return crypto.timingSafeEqual(Buffer.from(s1, "utf8"), Buffer.from(s2, "utf8"));
 }
 
-function extractOwnerPinHashFromConfig(rawJs) {
+function parseConfigJsonFromJs(rawJs) {
   const txt = String(rawJs || "");
   const start = txt.indexOf("{");
   const end = txt.lastIndexOf("}");
   if (start >= 0 && end > start) {
     try {
       const parsed = JSON.parse(txt.slice(start, end + 1));
-      if (parsed && typeof parsed.ownerPinHash === "string" && parsed.ownerPinHash.trim()) {
-        return parsed.ownerPinHash.trim();
+      if (parsed && typeof parsed === "object" && parsed.profile) {
+        return parsed;
       }
     } catch (_err) {
-      // Rơi xuống regex cho file config có comment
+      return null;
     }
   }
-  const m = txt.match(/ownerPinHash\s*:\s*["']([a-f0-9]{64})["']/i);
+  return null;
+}
+
+function extractOwnerPinHashFromConfig(rawJs) {
+  const parsed = parseConfigJsonFromJs(rawJs);
+  if (parsed && typeof parsed.ownerPinHash === "string" && parsed.ownerPinHash.trim()) {
+    return parsed.ownerPinHash.trim();
+  }
+  const m = String(rawJs || "").match(/ownerPinHash\s*:\s*["']([a-f0-9]{64})["']/i);
   return m ? m[1] : "";
 }
 
@@ -35,11 +43,58 @@ module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
   const ghToken = String(process.env.GITHUB_TOKEN || "").trim();
+  const owner = String(process.env.GITHUB_OWNER || "daohonhu2006").trim();
+  const repo = String(process.env.GITHUB_REPO || "du_an_3").trim();
+  const branch = String(process.env.GITHUB_BRANCH || "main").trim();
+  const filePath = String(process.env.GITHUB_FILE_PATH || "profile-config.js").trim();
+  const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${filePath}`;
+
   if (req.method === "GET") {
-    return res.status(200).json({
-      ok: true,
-      hasServerToken: Boolean(ghToken),
-    });
+    let wantLatest = Boolean(req.query && req.query.latest === "1");
+    if (!wantLatest && req.url) {
+      try {
+        wantLatest = new URL(req.url, "http://localhost").searchParams.get("latest") === "1";
+      } catch (_err) {
+        wantLatest = false;
+      }
+    }
+
+    if (!wantLatest) {
+      return res.status(200).json({
+        ok: true,
+        hasServerToken: Boolean(ghToken),
+      });
+    }
+
+    if (!ghToken) {
+      return res.status(200).json({ ok: false, hasServerToken: false });
+    }
+
+    try {
+      const getResp = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}&t=${Date.now()}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${ghToken}`,
+          Accept: "application/vnd.github+json",
+        },
+      });
+      if (!getResp.ok) {
+        return res.status(getResp.status).json({ ok: false, error: "GITHUB_READ_FAILED" });
+      }
+      const fileJson = await getResp.json();
+      const sha = String((fileJson && fileJson.sha) || "");
+      const currentText = fileJson && fileJson.content
+        ? Buffer.from(String(fileJson.content).replace(/\s+/g, ""), "base64").toString("utf8")
+        : "";
+      const config = parseConfigJsonFromJs(currentText);
+      if (!config) {
+        return res.status(200).json({ ok: false, sha, hasServerToken: true });
+      }
+      delete config.ownerPinHash;
+      return res.status(200).json({ ok: true, hasServerToken: true, sha, config });
+    } catch (_err) {
+      return res.status(500).json({ ok: false, error: "SERVER_READ_ERROR" });
+    }
   }
 
   if (req.method !== "POST") {
@@ -70,12 +125,6 @@ module.exports = async function handler(req, res) {
   if (Buffer.byteLength(content, "utf8") > 6 * 1024 * 1024) {
     return res.status(413).json({ error: "Config payload exceeds 6MB limit" });
   }
-
-  const owner = String(process.env.GITHUB_OWNER || "daohonhu2006").trim();
-  const repo = String(process.env.GITHUB_REPO || "du_an_3").trim();
-  const branch = String(process.env.GITHUB_BRANCH || "main").trim();
-  const filePath = String(process.env.GITHUB_FILE_PATH || "profile-config.js").trim();
-  const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${filePath}`;
 
   try {
     const getResp = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}&t=${Date.now()}`, {
