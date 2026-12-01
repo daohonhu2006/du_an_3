@@ -1,6 +1,6 @@
 /**
  * CẤU HÌNH TRANG BIO LINK CÁ NHÂN & KHO TÀI LIỆU DRIVE (DỰ ÁN 3)
- * File này được cập nhật từ trình chỉnh sửa / đồng bộ trực tuyến.
+ * Chép đè file này vào thư mục DU_AN_3 rồi đẩy lên GitHub Pages.
  */
 window.PROFILE_CONFIG = {
   "theme": "clean-light",
@@ -17,8 +17,22 @@ window.PROFILE_CONFIG = {
     "cardSurface": "solid",
     "fontStyle": "sans"
   },
+  "music": {
+    "enabled": false,
+    "title": "bf021a9e0ab285e16a3aae9747f5ef16",
+    "artist": "Tên ca sĩ",
+    "src": "",
+    "loop": true,
+    "autoplayOnInteract": true
+  },
   "showEditButton": false,
   "ownerPinHash": "eff8812b7de82e438dea4b0d95925569b3e3783f75d1e327fe35f4cdc77a1e33",
+  "githubSync": {
+    "owner": "daohonhu2006",
+    "repo": "du_an_3",
+    "branch": "main",
+    "filePath": "profile-config.js"
+  },
   "profile": {
     "name": "Đào Hồ Như",
     "handle": "@daohonhu2006",
@@ -41,19 +55,11 @@ window.PROFILE_CONFIG = {
   },
   "driveLibrary": {
     "enabled": true,
-    "title": "Kho Tài Liệu Google Drive",
-    "description": "Bấm vào bên dưới để mở thẳng trang Google Drive của mình.",
-    "mainFolderUrl": "https://drive.google.com/drive/folders/1uVWWCtWW6CWi2sYUFqXUCzj4-Gw2BKbk?usp=sharing",
-    "mainButtonText": "Mở Google Drive Của Tôi",
+    "title": "Kho Tài Liệu Học Tập (Google Drive)",
+    "description": "Tổng hợp giáo trình, slide bài giảng, đề cương ôn tập & bài tập mẫu miễn phí.",
+    "mainFolderUrl": "https://drive.google.com/",
+    "mainButtonText": "Mở Toàn Bộ Kho Drive",
     "items": []
-  },
-  "music": {
-    "enabled": false,
-    "title": "bf021a9e0ab285e16a3aae9747f5ef16",
-    "artist": "Tên ca sĩ",
-    "src": "",
-    "loop": true,
-    "autoplayOnInteract": true
   },
   "showcase": {
     "enabled": true,
@@ -66,7 +72,7 @@ window.PROFILE_CONFIG = {
       "platform": "tiktok",
       "title": "Kênh TikTok Chính Thức",
       "subtitle": "Xem video mới nhất & theo dõi mình tại đây",
-      "url": "https://www.tiktok.com/@hellovn30?_r=1&_t=ZS-9BqzGKSvKFg",
+      "url": "https://www.tiktok.com/@username",
       "highlight": true
     },
     {
@@ -83,11 +89,5 @@ window.PROFILE_CONFIG = {
     "title": "Về mình",
     "tags": [],
     "note": ""
-  },
-  "githubSync": {
-    "owner": "daohonhu2006",
-    "repo": "du_an_3",
-    "branch": "main",
-    "filePath": "profile-config.js"
   }
 };
