@@ -1,6 +1,6 @@
 /**
  * CẤU HÌNH TRANG BIO LINK CÁ NHÂN & KHO TÀI LIỆU DRIVE (DỰ ÁN 3)
- * Chép đè file này vào thư mục DU_AN_3 rồi đẩy lên GitHub Pages.
+ * File này được cập nhật từ trình chỉnh sửa / đồng bộ trực tuyến.
  */
 window.PROFILE_CONFIG = {
   "theme": "clean-light",
@@ -41,10 +41,10 @@ window.PROFILE_CONFIG = {
   },
   "driveLibrary": {
     "enabled": true,
-    "title": "Kho Tài Liệu Học Tập (Google Drive)",
-    "description": "Tổng hợp giáo trình, slide bài giảng, đề cương ôn tập & bài tập mẫu miễn phí.",
-    "mainFolderUrl": "https://drive.google.com/",
-    "mainButtonText": "Mở Toàn Bộ Kho Drive",
+    "title": "Kho Tài Liệu Google Drive",
+    "description": "Bấm vào bên dưới để mở thẳng trang Google Drive của mình.",
+    "mainFolderUrl": "https://drive.google.com/drive/folders/1uVWWCtWW6CWi2sYUFqXUCzj4-Gw2BKbk?usp=sharing",
+    "mainButtonText": "Mở Google Drive Của Tôi",
     "items": []
   },
   "music": {
@@ -66,7 +66,7 @@ window.PROFILE_CONFIG = {
       "platform": "tiktok",
       "title": "Kênh TikTok Chính Thức",
       "subtitle": "Xem video mới nhất & theo dõi mình tại đây",
-      "url": "https://www.tiktok.com/@username",
+      "url": "https://www.tiktok.com/@hellovn30?_r=1&_t=ZS-9BqzGKSvKFg",
       "highlight": true
     },
     {
