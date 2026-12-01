@@ -1094,9 +1094,10 @@
     const blurPx = Number.isFinite(Number(cs.bgBlur)) ? Math.max(0, Math.min(20, Number(cs.bgBlur))) : 2;
     const overlayPct = Number.isFinite(Number(cs.bgOverlay)) ? Math.max(0, Math.min(85, Number(cs.bgOverlay))) : 55;
 
+    const overlayRgb = hexToRgb(cs.bgOverlayColor || "#080c16");
     bgPhoto.style.backgroundImage = `url("${safeCssUrl}")`;
     bgPhoto.style.filter = blurPx > 0 ? `blur(${blurPx}px)` : "none";
-    bgOverlay.style.background = `rgba(8, 12, 22, ${(overlayPct / 100).toFixed(2)})`;
+    bgOverlay.style.background = `rgba(${overlayRgb.r}, ${overlayRgb.g}, ${overlayRgb.b}, ${(overlayPct / 100).toFixed(2)})`;
     bgPhoto.classList.remove("hidden");
   }
 
@@ -1137,56 +1138,83 @@
     ];
     customProps.forEach((p) => html.style.removeProperty(p));
 
-    if (!cs.useCustomColors) return;
+    if (cs.useCustomColors) {
+      const a1 = cs.accentPrimary || "#00f2ea";
+      const a2 = cs.accentSecondary || "#ff0050";
+      const rgb1 = hexToRgb(a1);
+      const rgb2 = hexToRgb(a2);
 
-    const a1 = cs.accentPrimary || "#00f2ea";
-    const a2 = cs.accentSecondary || "#ff0050";
-    const rgb1 = hexToRgb(a1);
-    const rgb2 = hexToRgb(a2);
-
-    html.style.setProperty("--accent-1", a1);
-    html.style.setProperty("--accent-2", a2);
-    html.style.setProperty("--accent-btn-text", relativeLuminance(a1) > 0.62 ? "#0f172a" : "#ffffff");
-    html.style.setProperty(
-      "--highlight-bg",
-      `linear-gradient(135deg, rgba(${rgb1.r},${rgb1.g},${rgb1.b},0.18), rgba(${rgb2.r},${rgb2.g},${rgb2.b},0.16))`
-    );
-    html.style.setProperty("--blob-1", `rgba(${rgb1.r},${rgb1.g},${rgb1.b},0.24)`);
-    html.style.setProperty("--blob-2", `rgba(${rgb2.r},${rgb2.g},${rgb2.b},0.22)`);
-
-    if (cs.bgMode === "light") {
-      html.setAttribute("data-theme", "clean-light");
       html.style.setProperty("--accent-1", a1);
       html.style.setProperty("--accent-2", a2);
       html.style.setProperty("--accent-btn-text", relativeLuminance(a1) > 0.62 ? "#0f172a" : "#ffffff");
-    } else if (cs.bgMode === "custom" && cs.customBgColor) {
-      const bgHex = cs.customBgColor;
-      const isLight = relativeLuminance(bgHex) > 0.55;
-      html.style.setProperty("--bg-page", bgHex);
-      html.style.setProperty("--modal-bg", bgHex);
-      if (isLight) {
-        html.style.setProperty("--bg-card", "rgba(255,255,255,0.88)");
-        html.style.setProperty("--bg-item", "rgba(255,255,255,0.92)");
-        html.style.setProperty("--bg-item-hover", "rgba(241,245,249,0.98)");
-        html.style.setProperty("--bg-pill", "rgba(15,23,42,0.07)");
-        html.style.setProperty("--border-card", "rgba(15,23,42,0.12)");
-        html.style.setProperty("--border-item", "rgba(15,23,42,0.12)");
-        html.style.setProperty("--text-primary", "#0f172a");
-        html.style.setProperty("--text-secondary", "#334155");
-        html.style.setProperty("--text-muted", "#64748b");
-        html.style.setProperty("--input-bg", "#ffffff");
-      } else {
-        html.style.setProperty("--bg-card", "rgba(15,20,32,0.78)");
-        html.style.setProperty("--bg-item", "rgba(255,255,255,0.07)");
-        html.style.setProperty("--bg-item-hover", "rgba(255,255,255,0.13)");
-        html.style.setProperty("--bg-pill", "rgba(255,255,255,0.09)");
-        html.style.setProperty("--border-card", "rgba(255,255,255,0.14)");
-        html.style.setProperty("--border-item", "rgba(255,255,255,0.12)");
-        html.style.setProperty("--text-primary", "#f8fafc");
-        html.style.setProperty("--text-secondary", "#cbd5e1");
-        html.style.setProperty("--text-muted", "#94a3b8");
-        html.style.setProperty("--input-bg", "rgba(10,14,24,0.85)");
+      html.style.setProperty(
+        "--highlight-bg",
+        `linear-gradient(135deg, rgba(${rgb1.r},${rgb1.g},${rgb1.b},0.18), rgba(${rgb2.r},${rgb2.g},${rgb2.b},0.16))`
+      );
+      html.style.setProperty("--blob-1", `rgba(${rgb1.r},${rgb1.g},${rgb1.b},0.24)`);
+      html.style.setProperty("--blob-2", `rgba(${rgb2.r},${rgb2.g},${rgb2.b},0.22)`);
+
+      if (cs.bgMode === "light") {
+        html.setAttribute("data-theme", "clean-light");
+        html.style.setProperty("--accent-1", a1);
+        html.style.setProperty("--accent-2", a2);
+        html.style.setProperty("--accent-btn-text", relativeLuminance(a1) > 0.62 ? "#0f172a" : "#ffffff");
+      } else if (cs.bgMode === "custom" && cs.customBgColor) {
+        const bgHex = cs.customBgColor;
+        const isLight = relativeLuminance(bgHex) > 0.55;
+        html.style.setProperty("--bg-page", bgHex);
+        html.style.setProperty("--modal-bg", bgHex);
+        if (isLight) {
+          html.style.setProperty("--bg-card", "rgba(255,255,255,0.88)");
+          html.style.setProperty("--bg-item", "rgba(255,255,255,0.92)");
+          html.style.setProperty("--bg-item-hover", "rgba(241,245,249,0.98)");
+          html.style.setProperty("--bg-pill", "rgba(15,23,42,0.07)");
+          html.style.setProperty("--border-card", "rgba(15,23,42,0.12)");
+          html.style.setProperty("--border-item", "rgba(15,23,42,0.12)");
+          html.style.setProperty("--text-primary", "#0f172a");
+          html.style.setProperty("--text-secondary", "#334155");
+          html.style.setProperty("--text-muted", "#64748b");
+          html.style.setProperty("--input-bg", "#ffffff");
+        } else {
+          html.style.setProperty("--bg-card", "rgba(15,20,32,0.78)");
+          html.style.setProperty("--bg-item", "rgba(255,255,255,0.07)");
+          html.style.setProperty("--bg-item-hover", "rgba(255,255,255,0.13)");
+          html.style.setProperty("--bg-pill", "rgba(255,255,255,0.09)");
+          html.style.setProperty("--border-card", "rgba(255,255,255,0.14)");
+          html.style.setProperty("--border-item", "rgba(255,255,255,0.12)");
+          html.style.setProperty("--text-primary", "#f8fafc");
+          html.style.setProperty("--text-secondary", "#cbd5e1");
+          html.style.setProperty("--text-muted", "#94a3b8");
+          html.style.setProperty("--input-bg", "rgba(10,14,24,0.85)");
+        }
       }
+    }
+
+    if (cs.useCustomCardColor && cs.customCardColor) {
+      const cardHex = cs.customCardColor;
+      const cRgb = hexToRgb(cardHex);
+      const cardLight = relativeLuminance(cardHex) > 0.52;
+      html.style.setProperty("--bg-card", `rgba(${cRgb.r},${cRgb.g},${cRgb.b},0.92)`);
+      html.style.setProperty("--modal-bg", cardHex);
+      html.style.setProperty("--bg-item", cardLight ? "rgba(255,255,255,0.72)" : "rgba(255,255,255,0.09)");
+      html.style.setProperty("--bg-item-hover", cardLight ? "rgba(255,255,255,0.94)" : "rgba(255,255,255,0.15)");
+      html.style.setProperty("--bg-pill", cardLight ? "rgba(15,23,42,0.07)" : "rgba(255,255,255,0.1)");
+      html.style.setProperty("--border-card", cardLight ? "rgba(15,23,42,0.12)" : "rgba(255,255,255,0.16)");
+      html.style.setProperty("--border-item", cardLight ? "rgba(15,23,42,0.1)" : "rgba(255,255,255,0.13)");
+      html.style.setProperty("--input-bg", cardLight ? "#ffffff" : "rgba(10,14,24,0.85)");
+      if (!cs.useCustomTextColor) {
+        html.style.setProperty("--text-primary", cardLight ? "#0f172a" : "#f8fafc");
+        html.style.setProperty("--text-secondary", cardLight ? "#334155" : "#cbd5e1");
+        html.style.setProperty("--text-muted", cardLight ? "#64748b" : "#94a3b8");
+      }
+    }
+
+    if (cs.useCustomTextColor && cs.customTextColor) {
+      const tHex = cs.customTextColor;
+      const tRgb = hexToRgb(tHex);
+      html.style.setProperty("--text-primary", tHex);
+      html.style.setProperty("--text-secondary", `rgba(${tRgb.r},${tRgb.g},${tRgb.b},0.84)`);
+      html.style.setProperty("--text-muted", `rgba(${tRgb.r},${tRgb.g},${tRgb.b},0.65)`);
     }
   }
 
@@ -2087,10 +2115,20 @@
     $("th-custom-bg").value = cs.customBgColor || "#0f172a";
     $("th-custom-bg-hex").textContent = cs.customBgColor || "#0f172a";
     $("th-custom-bg-wrap").classList.toggle("hidden", $("th-bg-mode").value !== "custom");
+    $("th-use-custom-card").checked = Boolean(cs.useCustomCardColor);
+    $("th-custom-card").value = cs.customCardColor || "#ffffff";
+    $("th-custom-card-hex").textContent = cs.customCardColor || "#ffffff";
+    $("th-custom-card-wrap").classList.toggle("hidden", !$("th-use-custom-card").checked);
+    $("th-use-custom-text").checked = Boolean(cs.useCustomTextColor);
+    $("th-custom-text").value = cs.customTextColor || "#0f172a";
+    $("th-custom-text-hex").textContent = cs.customTextColor || "#0f172a";
+    $("th-custom-text-wrap").classList.toggle("hidden", !$("th-use-custom-text").checked);
     $("th-radius").value = cs.cardRadius || "rounded";
     $("th-surface").value = cs.cardSurface || "glass";
     $("th-font").value = cs.fontStyle || "sans";
     $("th-bg-image").value = cs.bgImage || "";
+    $("th-bg-overlay-color").value = cs.bgOverlayColor || "#080c16";
+    $("th-bg-overlay-color-hex").textContent = cs.bgOverlayColor || "#080c16";
     $("th-bg-overlay").value = String(cs.bgOverlay ?? 55);
     $("th-bg-overlay-val").textContent = String(cs.bgOverlay ?? 55);
     $("th-bg-blur").value = String(cs.bgBlur ?? 2);
@@ -2171,16 +2209,27 @@
     $("th-accent-2-hex").textContent = $("th-accent-2").value;
     $("th-custom-bg-hex").textContent = $("th-custom-bg").value;
     $("th-custom-bg-wrap").classList.toggle("hidden", $("th-bg-mode").value !== "custom");
+    $("th-custom-card-hex").textContent = $("th-custom-card").value;
+    $("th-custom-card-wrap").classList.toggle("hidden", !$("th-use-custom-card").checked);
+    $("th-custom-text-hex").textContent = $("th-custom-text").value;
+    $("th-custom-text-wrap").classList.toggle("hidden", !$("th-use-custom-text").checked);
+    $("th-bg-overlay-color-hex").textContent = $("th-bg-overlay-color").value;
     $("th-bg-overlay-val").textContent = $("th-bg-overlay").value;
     $("th-bg-blur-val").textContent = $("th-bg-blur").value;
 
     activeConfig.customStyle = {
+      ...(activeConfig.customStyle || {}),
       useCustomColors: $("th-use-custom").checked,
       accentPrimary: $("th-accent-1").value,
       accentSecondary: $("th-accent-2").value,
       bgMode: $("th-bg-mode").value,
       customBgColor: $("th-custom-bg").value,
+      useCustomCardColor: $("th-use-custom-card").checked,
+      customCardColor: $("th-custom-card").value,
+      useCustomTextColor: $("th-use-custom-text").checked,
+      customTextColor: $("th-custom-text").value,
       bgImage: $("th-bg-image").value.trim(),
+      bgOverlayColor: $("th-bg-overlay-color").value,
       bgOverlay: Number($("th-bg-overlay").value),
       bgBlur: Number($("th-bg-blur").value),
       cardRadius: $("th-radius").value,
@@ -2675,6 +2724,8 @@
     const cs = activeConfig.customStyle || {};
     $("md-avatar-url").value = p.avatar || "";
     $("md-bg-url").value = cs.bgImage || "";
+    $("md-bg-overlay-color").value = cs.bgOverlayColor || "#080c16";
+    $("md-bg-overlay-color-hex").textContent = cs.bgOverlayColor || "#080c16";
     $("md-bg-overlay").value = String(cs.bgOverlay ?? 55);
     $("md-bg-overlay-val").textContent = String(cs.bgOverlay ?? 55);
     $("md-bg-blur").value = String(cs.bgBlur ?? 2);
@@ -2688,6 +2739,8 @@
     if (!activeConfig.customStyle) activeConfig.customStyle = {};
     activeConfig.profile.avatar = $("md-avatar-url").value.trim();
     activeConfig.customStyle.bgImage = $("md-bg-url").value.trim();
+    activeConfig.customStyle.bgOverlayColor = $("md-bg-overlay-color").value || "#080c16";
+    $("md-bg-overlay-color-hex").textContent = activeConfig.customStyle.bgOverlayColor;
     activeConfig.customStyle.bgOverlay = Number($("md-bg-overlay").value);
     activeConfig.customStyle.bgBlur = Number($("md-bg-blur").value);
     $("md-bg-overlay-val").textContent = $("md-bg-overlay").value;
@@ -3058,6 +3111,7 @@
 
     $("qs-img-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
+      e.target.value = "";
       resizeImageToDataUrl(file, 480, true, 0.84, (dataUrl) => {
         $("qs-img").value = dataUrl;
         showToast("Đã nạp ảnh thẻ!");
@@ -3172,6 +3226,7 @@
     // Hộp thoại Chèn Ảnh Đại Diện & Ảnh Nền
     $("md-avatar-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
+      e.target.value = "";
       resizeImageToDataUrl(file, 320, true, 0.86, (dataUrl) => {
         $("md-avatar-url").value = dataUrl;
         syncMediaDialogToConfig();
@@ -3180,6 +3235,7 @@
     });
     $("md-bg-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
+      e.target.value = "";
       resizeImageToDataUrl(file, 1440, false, 0.82, (dataUrl) => {
         $("md-bg-url").value = dataUrl;
         syncMediaDialogToConfig();
@@ -3196,8 +3252,16 @@
       syncMediaDialogToConfig();
       showToast("Đã bỏ ảnh nền!");
     });
-    ["md-avatar-url", "md-bg-url", "md-bg-overlay", "md-bg-blur"].forEach((id) => {
+    ["md-avatar-url", "md-bg-url", "md-bg-overlay-color", "md-bg-overlay", "md-bg-blur"].forEach((id) => {
       $(id).addEventListener("input", syncMediaDialogToConfig);
+      $(id).addEventListener("change", syncMediaDialogToConfig);
+    });
+    $("btn-md-save-live").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
+      syncMediaDialogToConfig();
+      persistPreviewConfig({ immediateSync: true });
+      $("media-dialog").close();
+      showToast("Đã lưu ảnh & đồng bộ lên web!");
     });
     $("btn-md-save-config").addEventListener("click", downloadConfigFile);
 
@@ -3410,10 +3474,15 @@
       "th-accent-2",
       "th-bg-mode",
       "th-custom-bg",
+      "th-use-custom-card",
+      "th-custom-card",
+      "th-use-custom-text",
+      "th-custom-text",
       "th-radius",
       "th-surface",
       "th-font",
       "th-bg-image",
+      "th-bg-overlay-color",
       "th-bg-overlay",
       "th-bg-blur",
     ].forEach((id) => {
@@ -3423,6 +3492,7 @@
 
     $("th-bg-image-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
+      e.target.value = "";
       resizeImageToDataUrl(file, 1440, false, 0.82, (dataUrl) => {
         $("th-bg-image").value = dataUrl;
         syncThemeDialogToConfig();
@@ -3434,6 +3504,14 @@
       $("th-bg-image").value = "";
       syncThemeDialogToConfig();
       showToast("Đã bỏ ảnh nền!");
+    });
+
+    $("btn-theme-save-live").addEventListener("click", () => {
+      if (!requireOwnerMode()) return;
+      syncThemeDialogToConfig();
+      persistPreviewConfig({ immediateSync: true });
+      $("theme-dialog").close();
+      showToast("Đã lưu màu & nền lên web!");
     });
 
     $("btn-theme-save-config").addEventListener("click", downloadConfigFile);
@@ -3514,6 +3592,7 @@
 
     $("ed-avatar-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
+      e.target.value = "";
       handleAvatarFileSelect(file);
     });
 

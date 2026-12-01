@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261201c">
+  <link rel="stylesheet" href="styles.css?v=20261201d">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -296,6 +296,35 @@
               </div>
             </label>
           </div>
+
+          <div class="field-grid-2">
+            <div>
+              <label class="checkbox-field">
+                <input type="checkbox" id="th-use-custom-card">
+                <span>Tự chọn màu khung thẻ Bio</span>
+              </label>
+              <label class="color-picker-field" id="th-custom-card-wrap">
+                <span>Màu khung thẻ</span>
+                <div class="color-input-wrap">
+                  <input type="color" id="th-custom-card" value="#ffffff">
+                  <code id="th-custom-card-hex">#ffffff</code>
+                </div>
+              </label>
+            </div>
+            <div>
+              <label class="checkbox-field">
+                <input type="checkbox" id="th-use-custom-text">
+                <span>Tự chọn màu chữ</span>
+              </label>
+              <label class="color-picker-field" id="th-custom-text-wrap">
+                <span>Màu chữ chính</span>
+                <div class="color-input-wrap">
+                  <input type="color" id="th-custom-text" value="#0f172a">
+                  <code id="th-custom-text-hex">#0f172a</code>
+                </div>
+              </label>
+            </div>
+          </div>
         </div>
 
         <div class="theme-block">
@@ -341,9 +370,16 @@
             </label>
             <button type="button" id="btn-clear-bg-image" class="mini-btn del" title="Bỏ ảnh nền">✕</button>
           </div>
-          <div class="field-grid-2">
+          <div class="field-grid-3">
+            <label class="color-picker-field">
+              <span>Màu phủ ảnh nền</span>
+              <div class="color-input-wrap">
+                <input type="color" id="th-bg-overlay-color" value="#080c16">
+                <code id="th-bg-overlay-color-hex">#080c16</code>
+              </div>
+            </label>
             <label class="field">
-              <span>Độ tối phủ nền (<span id="th-bg-overlay-val">55</span>%)</span>
+              <span>Độ phủ màu nền (<span id="th-bg-overlay-val">55</span>%)</span>
               <input type="range" id="th-bg-overlay" min="0" max="85" value="55">
             </label>
             <label class="field">
@@ -353,9 +389,12 @@
           </div>
         </div>
 
-        <div class="theme-footer-actions">
-          <button type="button" id="btn-theme-save-config" class="primary-btn full-w">
-            💾 Tải profile-config.js (Lưu màu &amp; nền vĩnh viễn)
+        <div class="quick-form-actions">
+          <button type="button" id="btn-theme-save-live" class="primary-btn">
+            ✔ Lưu &amp; Đồng bộ lên web
+          </button>
+          <button type="button" id="btn-theme-save-config" class="secondary-btn">
+            💾 Tải profile-config.js
           </button>
         </div>
       </div>
@@ -765,9 +804,16 @@
           <button type="button" id="btn-md-clear-bg" class="mini-btn del" title="Bỏ ảnh nền">✕</button>
         </div>
 
-        <div class="field-grid-2">
+        <div class="field-grid-3">
+          <label class="color-picker-field">
+            <span>Màu phủ ảnh nền</span>
+            <div class="color-input-wrap">
+              <input type="color" id="md-bg-overlay-color" value="#080c16">
+              <code id="md-bg-overlay-color-hex">#080c16</code>
+            </div>
+          </label>
           <label class="field">
-            <span>Độ tối phủ ảnh nền (<span id="md-bg-overlay-val">55</span>%)</span>
+            <span>Độ phủ màu nền (<span id="md-bg-overlay-val">55</span>%)</span>
             <input type="range" id="md-bg-overlay" min="0" max="85" value="55">
           </label>
           <label class="field">
@@ -778,7 +824,8 @@
 
         <div class="quick-form-actions">
           <button type="button" class="secondary-btn" data-close-dialog="media-dialog">Đóng</button>
-          <button type="button" id="btn-md-save-config" class="primary-btn">💾 Tải profile-config.js</button>
+          <button type="button" id="btn-md-save-config" class="secondary-btn">💾 Tải file</button>
+          <button type="button" id="btn-md-save-live" class="primary-btn">✔ Lưu &amp; Đồng bộ lên web</button>
         </div>
       </div>
     </div>
@@ -1015,7 +1062,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261201c"></script>
-  <script src="app.js?v=20261201c"></script>
+  <script src="profile-config.js?v=20261201d"></script>
+  <script src="app.js?v=20261201d"></script>
 </body>
 </html>
