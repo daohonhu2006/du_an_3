@@ -100,6 +100,15 @@ window.PROFILE_CONFIG = {
       "url": "https://www.facebook.com/share/1FE3xGx1Z3/",
       "img": "",
       "highlight": true
+    },
+    {
+      "id": "link-zalo",
+      "platform": "zalo",
+      "title": "Zalo Cá Nhân",
+      "subtitle": "Kết bạn & nhắn tin Zalo trực tiếp với mình",
+      "url": "https://zaloapp.com/qr/p/vsx02sx2n506",
+      "img": "",
+      "highlight": true
     }
   ],
   "about": {
