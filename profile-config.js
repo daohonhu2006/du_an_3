@@ -3,11 +3,11 @@
  * Chép đè file này vào thư mục DU_AN_3 rồi đẩy lên GitHub Pages.
  */
 window.PROFILE_CONFIG = {
-  "theme": "clean-light",
+  "theme": "rose-taphub",
   "customStyle": {
-    "useCustomColors": true,
-    "accentPrimary": "#2563eb",
-    "accentSecondary": "#0ea5e9",
+    "useCustomColors": false,
+    "accentPrimary": "#e63b7a",
+    "accentSecondary": "#ff6b9d",
     "bgMode": "light",
     "customBgColor": "#f4f7f6",
     "bgImage": "",
