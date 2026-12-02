@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261202d">
+  <link rel="stylesheet" href="styles.css?v=20261202e">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -97,6 +97,25 @@
         <nav id="social-icon-row" class="social-icon-row hidden" aria-label="Biểu tượng mạng xã hội nhanh"></nav>
       </section>
 
+      <!-- Thanh tab phân mục (Giới thiệu / Kho Drive / Sản phẩm tiếp thị liên kết) -->
+      <nav id="bio-segment-tabs" class="bio-segment-tabs" role="tablist" aria-label="Chuyển mục trang Bio">
+        <button type="button" class="bio-seg-tab active" data-bio-tab="all" role="tab" aria-selected="true">
+          <span class="seg-ico" aria-hidden="true">👤</span>
+          <span>Giới thiệu</span>
+        </button>
+        <span class="seg-divider" aria-hidden="true"></span>
+        <button type="button" class="bio-seg-tab" data-bio-tab="drive" role="tab" aria-selected="false">
+          <span class="seg-ico" aria-hidden="true">📂</span>
+          <span>Kho Drive</span>
+        </button>
+        <span class="seg-divider" aria-hidden="true"></span>
+        <button type="button" class="bio-seg-tab" data-bio-tab="shop" role="tab" aria-selected="false">
+          <span class="seg-ico" aria-hidden="true">🛒</span>
+          <span>Sản phẩm</span>
+          <span id="tab-showcase-count" class="tab-count-badge hidden">0</span>
+        </button>
+      </nav>
+
       <!-- Thanh dính khi cuộn (Mini Header + Nhảy nhanh mục) -->
       <div id="sticky-bio-bar" class="sticky-bio-bar">
         <div class="sticky-mini-user">
@@ -110,7 +129,7 @@
         <div class="sticky-jump-pills" role="navigation" aria-label="Điều hướng nhanh">
           <a href="#links-section" class="jump-pill active">Liên kết</a>
           <a href="#drive-section" id="jump-drive-pill" class="jump-pill">Kho Drive</a>
-          <a href="#showcase-section" id="jump-showcase-pill" class="jump-pill hidden">Gợi ý</a>
+          <a href="#showcase-section" id="jump-showcase-pill" class="jump-pill hidden">Sản phẩm</a>
         </div>
       </div>
 
@@ -246,15 +265,19 @@
         <div id="drive-items-list" class="drive-items-list"></div>
       </section>
 
-      <!-- Lưới sản phẩm / gợi ý nổi bật 2 cột kiểu TAPhub -->
-      <section id="showcase-section" class="showcase-section hidden" aria-label="Sản phẩm và gợi ý nổi bật">
+      <!-- Lưới sản phẩm / tiếp thị liên kết 2 cột (TikTok Shop, Shopee, Lazada...) -->
+      <section id="showcase-section" class="showcase-section hidden" aria-label="Sản phẩm và tiếp thị liên kết">
         <div class="section-header-row">
-          <h2 id="showcase-title" class="section-label">SẢN PHẨM &amp; GỢI Ý NỔI BẬT</h2>
-          <button type="button" id="btn-quick-add-showcase" class="section-add-btn hidden" aria-label="Thêm thẻ sản phẩm nổi bật">
-            ➕ Thêm thẻ 2 cột
+          <h2 id="showcase-title" class="section-label">SẢN PHẨM &amp; TIẾP THỊ LIÊN KẾT</h2>
+          <button type="button" id="btn-quick-add-showcase" class="section-add-btn hidden" aria-label="Thêm sản phẩm tiếp thị liên kết">
+            ➕ Thêm sản phẩm
           </button>
         </div>
+        <div id="showcase-filter-chips" class="drive-type-chips showcase-filter-chips hidden" role="group" aria-label="Lọc theo sàn tiếp thị liên kết"></div>
         <div id="showcase-grid" class="showcase-grid"></div>
+        <button type="button" id="btn-showcase-empty-add" class="music-empty-bar showcase-empty-bar hidden">
+          <span>🛍️ Chưa có sản phẩm tiếp thị liên kết — bấm để thêm link TikTok Shop, Shopee, Lazada...</span>
+        </button>
       </section>
 
       <!-- Thẻ giới thiệu ngắn -->
@@ -1005,11 +1028,11 @@
     </form>
   </dialog>
 
-  <!-- Hộp thoại Thêm / Sửa Thẻ Sản Phẩm / Gợi Ý 2 Cột -->
+  <!-- Hộp thoại Thêm / Sửa Thẻ Sản Phẩm / Tiếp Thị Liên Kết 2 Cột -->
   <dialog id="quick-showcase-dialog" class="modal-dialog" aria-labelledby="quick-showcase-title">
     <form class="modal-box" id="quick-showcase-form">
       <div class="modal-header">
-        <h3 id="quick-showcase-title">➕ Thêm thẻ gợi ý (Lưới 2 cột)</h3>
+        <h3 id="quick-showcase-title">🛍️ Thêm sản phẩm tiếp thị liên kết</h3>
         <button type="button" class="modal-close" data-close-dialog="quick-showcase-dialog" aria-label="Đóng">✕</button>
       </div>
       <div class="modal-body quick-form-body">
@@ -1025,25 +1048,37 @@
         </div>
         <div class="field-grid-2">
           <label class="field">
-            <span>Nhãn góc trái (vd: TikTok, Shopee, HOT)</span>
-            <input type="text" id="qs-badge" maxlength="20" placeholder="TikTok">
+            <span>Sàn tiếp thị (tự nhận khi dán link)</span>
+            <select id="qs-platform">
+              <option value="tiktok">TikTok Shop</option>
+              <option value="shopee">Shopee</option>
+              <option value="lazada">Lazada</option>
+              <option value="tiki">Tiki</option>
+              <option value="other">Khác / Cửa hàng riêng</option>
+            </select>
           </label>
           <label class="field">
-            <span>Giá / Điểm nhấn (vd: 199.000đ)</span>
-            <input type="text" id="qs-price" maxlength="30" placeholder="Miễn phí / 199k">
+            <span>Nhãn góc trái (vd: TikTok Shop, -40%)</span>
+            <input type="text" id="qs-badge" maxlength="20" placeholder="TikTok Shop">
+          </label>
+        </div>
+        <div class="field-grid-2">
+          <label class="field">
+            <span>Giá / Ưu đãi (vd: 199.000đ)</span>
+            <input type="text" id="qs-price" maxlength="30" placeholder="199.000đ">
+          </label>
+          <label class="field">
+            <span>Link Video review (tùy chọn)</span>
+            <input type="url" id="qs-video" placeholder="https://vt.tiktok.com/...">
           </label>
         </div>
         <label class="field">
           <span>Tên sản phẩm / Gợi ý</span>
-          <input type="text" id="qs-title" required maxlength="120" placeholder="Tên sản phẩm hoặc tài liệu nổi bật...">
+          <input type="text" id="qs-title" required maxlength="120" placeholder="Ví dụ: Tai nghe Bluetooth, Áo thun form rộng...">
         </label>
         <label class="field">
-          <span>Link chính (Xem / Mua ngay)</span>
-          <input type="url" id="qs-url" required placeholder="https://...">
-        </label>
-        <label class="field">
-          <span>Link Video review (tùy chọn)</span>
-          <input type="url" id="qs-video" placeholder="https://vt.tiktok.com/...">
+          <span>Link sản phẩm / Affiliate (TikTok Shop, Shopee, Lazada...)</span>
+          <input type="url" id="qs-url" required placeholder="https://vt.tiktok.com/... hoặc https://shope.ee/...">
         </label>
         <label class="checkbox-field">
           <input type="checkbox" id="qs-hot">
@@ -1158,7 +1193,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261202d"></script>
-  <script src="app.js?v=20261202d"></script>
+  <script src="profile-config.js?v=20261202e"></script>
+  <script src="app.js?v=20261202e"></script>
 </body>
 </html>

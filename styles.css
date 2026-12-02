@@ -2803,3 +2803,138 @@ html[data-theme="rose-taphub"] .link-card.is-highlight {
   flex: 1;
   height: 34px;
 }
+
+/* Thanh tab phân mục kiểu Bio Shop (Giới thiệu | Kho Drive | Sản phẩm N) */
+.bio-segment-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 18px;
+  padding: 2px 4px 0;
+  border-bottom: 1px solid var(--border-item);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bio-segment-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.bio-seg-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 8px 12px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease, opacity 0.16s ease;
+}
+
+.bio-seg-tab:hover {
+  color: var(--text-primary);
+}
+
+.bio-seg-tab.active {
+  color: var(--accent-1);
+}
+
+.bio-seg-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: 99px;
+  background: var(--accent-1);
+}
+
+.seg-ico {
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.seg-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border-item);
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.tab-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-pill);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.bio-seg-tab.active .tab-count-badge {
+  background: var(--accent-1);
+  color: #ffffff;
+}
+
+/* Lọc sàn tiếp thị liên kết + nhãn màu đặc trưng theo sàn */
+.showcase-filter-chips {
+  margin-bottom: 12px;
+}
+
+.showcase-badge.plat-tiktok {
+  background: #111827;
+  color: #ffffff;
+}
+
+.showcase-badge.plat-shopee {
+  background: #ee4d2d;
+  color: #ffffff;
+}
+
+.showcase-badge.plat-lazada {
+  background: #0f146d;
+  color: #ffffff;
+}
+
+.showcase-badge.plat-tiki {
+  background: #1a94ff;
+  color: #ffffff;
+}
+
+.showcase-empty-bar {
+  margin-top: 8px;
+}
+
+.showcase-empty-visitor {
+  grid-column: 1 / -1;
+  padding: 18px 14px;
+  border-radius: var(--radius-item);
+  border: 1px dashed var(--border-item);
+  background: var(--bg-pill);
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+@media (max-width: 440px) {
+  .bio-seg-tab {
+    padding: 8px 9px 10px;
+    font-size: 0.82rem;
+  }
+}

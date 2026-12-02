@@ -111,6 +111,15 @@
   let lastPullCheckAt = 0;
   let musicDialogAddMode = false;
   let activeColorTarget = "accent1";
+  let activeBioTab = "all";
+  let activeShowcaseFilter = "all";
+  const AFFILIATE_PLATFORMS = [
+    { id: "tiktok", label: "TikTok Shop" },
+    { id: "shopee", label: "Shopee" },
+    { id: "lazada", label: "Lazada" },
+    { id: "tiki", label: "Tiki" },
+    { id: "other", label: "Khác" },
+  ];
   const idbTrackBlobs = {};
 
   const $ = (id) => document.getElementById(id);
@@ -1637,6 +1646,7 @@
     renderDriveLibrary(cfg.driveLibrary || {});
     renderShowcase(cfg.showcase || {});
     renderAbout(cfg.about || {});
+    applyBioTabState();
   }
 
   function renderSocialIconRow(links) {
@@ -1668,28 +1678,157 @@
     nav.classList.toggle("hidden", nav.children.length === 0);
   }
 
+  function detectAffiliatePlatform(url, badge) {
+    const raw = String(url || "").toLowerCase();
+    if (/tiktok\.com|vt\.tiktok\.com|tiktokshop/i.test(raw)) return "tiktok";
+    if (/shopee\.|shope\.ee|shp\.ee/i.test(raw)) return "shopee";
+    if (/lazada\.|lzd\.co|s\.lazada/i.test(raw)) return "lazada";
+    if (/tiki\.vn|ti\.ki/i.test(raw)) return "tiki";
+    const b = String(badge || "").toLowerCase();
+    if (b.includes("tiktok")) return "tiktok";
+    if (b.includes("shopee")) return "shopee";
+    if (b.includes("lazada")) return "lazada";
+    if (b.includes("tiki")) return "tiki";
+    return "";
+  }
+
+  function getShowcaseItemPlatform(item) {
+    const explicit = String((item && item.platform) || "").trim().toLowerCase();
+    if (AFFILIATE_PLATFORMS.some((p) => p.id === explicit)) return explicit;
+    return detectAffiliatePlatform(item && item.url, item && item.badge) || "other";
+  }
+
+  function getAffiliatePlatformLabel(id) {
+    const found = AFFILIATE_PLATFORMS.find((p) => p.id === id);
+    return found ? found.label : "Khác";
+  }
+
+  function applyBioTabState() {
+    document.querySelectorAll(".bio-seg-tab").forEach((btn) => {
+      const isAct = btn.dataset.bioTab === activeBioTab;
+      btn.classList.toggle("active", isAct);
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
+    });
+
+    const linksSec = $("links-section");
+    const driveSec = $("drive-section");
+    const showcaseSec = $("showcase-section");
+    const aboutSec = $("about-section");
+    const driveEnabled = Boolean(activeConfig.driveLibrary && activeConfig.driveLibrary.enabled);
+    const aboutEnabled = Boolean(activeConfig.about && activeConfig.about.enabled);
+    const sc = activeConfig.showcase || {};
+    const scItems = Array.isArray(sc.items) ? sc.items : [];
+    const scVisibleInAll = Boolean(sc.enabled !== false && (scItems.length > 0 || canEditMode()));
+
+    if (activeBioTab === "drive") {
+      if (linksSec) linksSec.classList.add("hidden");
+      if (driveSec) driveSec.classList.toggle("hidden", !driveEnabled);
+      if (showcaseSec) showcaseSec.classList.add("hidden");
+      if (aboutSec) aboutSec.classList.add("hidden");
+    } else if (activeBioTab === "shop") {
+      if (linksSec) linksSec.classList.add("hidden");
+      if (driveSec) driveSec.classList.add("hidden");
+      if (showcaseSec) showcaseSec.classList.remove("hidden");
+      if (aboutSec) aboutSec.classList.add("hidden");
+    } else {
+      if (linksSec) linksSec.classList.remove("hidden");
+      if (driveSec) driveSec.classList.toggle("hidden", !driveEnabled);
+      if (showcaseSec) showcaseSec.classList.toggle("hidden", !scVisibleInAll);
+      if (aboutSec) aboutSec.classList.toggle("hidden", !aboutEnabled);
+    }
+  }
+
+  function renderShowcaseFilterChips(items) {
+    const wrap = $("showcase-filter-chips");
+    if (!wrap) return;
+    wrap.replaceChildren();
+    if (!items || items.length < 2) {
+      activeShowcaseFilter = "all";
+      wrap.classList.add("hidden");
+      return;
+    }
+
+    const counts = { all: items.length };
+    items.forEach((it) => {
+      const p = getShowcaseItemPlatform(it);
+      counts[p] = (counts[p] || 0) + 1;
+    });
+
+    if (activeShowcaseFilter !== "all" && !counts[activeShowcaseFilter]) {
+      activeShowcaseFilter = "all";
+    }
+
+    const chipDefs = [{ id: "all", label: `Tất cả (${counts.all})` }];
+    AFFILIATE_PLATFORMS.forEach((p) => {
+      if (counts[p.id]) {
+        chipDefs.push({ id: p.id, label: `${p.label} (${counts[p.id]})` });
+      }
+    });
+
+    if (chipDefs.length <= 2) {
+      wrap.classList.add("hidden");
+      return;
+    }
+
+    wrap.classList.remove("hidden");
+    chipDefs.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "drive-chip" + (activeShowcaseFilter === c.id ? " active" : "");
+      btn.textContent = c.label;
+      btn.addEventListener("click", () => {
+        activeShowcaseFilter = c.id;
+        renderShowcase(activeConfig.showcase || {});
+        applyBioTabState();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
   function renderShowcase(sc) {
     const sec = $("showcase-section");
     const grid = $("showcase-grid");
+    const emptyBtn = $("btn-showcase-empty-add");
     const canEdit = canEditMode();
     const items = Array.isArray(sc.items) ? sc.items : [];
 
+    const countEl = $("tab-showcase-count");
+    if (countEl) {
+      countEl.textContent = String(items.length);
+      countEl.classList.toggle("hidden", items.length === 0);
+    }
+
     $("jump-showcase-pill").classList.toggle("hidden", items.length === 0);
-    if (!sc.enabled || (items.length === 0 && !canEdit)) {
+    if (emptyBtn) emptyBtn.classList.toggle("hidden", !(canEdit && items.length === 0));
+
+    if ((sc.enabled === false && activeBioTab !== "shop") || (items.length === 0 && !canEdit && activeBioTab !== "shop")) {
       sec.classList.add("hidden");
       return;
     }
     sec.classList.remove("hidden");
-    $("showcase-title").textContent = (sc.title || "SẢN PHẨM & GỢI Ý NỔI BẬT").toUpperCase();
+    $("showcase-title").textContent = (sc.title || "SẢN PHẨM & TIẾP THỊ LIÊN KẾT").toUpperCase();
+
+    renderShowcaseFilterChips(items);
 
     grid.replaceChildren();
     if (items.length === 0) {
-      grid.classList.add("hidden");
+      if (!canEdit && activeBioTab === "shop") {
+        grid.classList.remove("hidden");
+        const emptyMsg = document.createElement("div");
+        emptyMsg.className = "showcase-empty-visitor";
+        emptyMsg.textContent = "Chưa có sản phẩm tiếp thị liên kết nào.";
+        grid.appendChild(emptyMsg);
+      } else {
+        grid.classList.add("hidden");
+      }
       return;
     }
     grid.classList.remove("hidden");
 
     items.forEach((item, idx) => {
+      const plat = getShowcaseItemPlatform(item);
+      if (activeShowcaseFilter !== "all" && plat !== activeShowcaseFilter) return;
+
       const card = document.createElement("div");
       card.className = "showcase-card" + (item.hot ? " is-hot" : "");
 
@@ -1710,10 +1849,11 @@
         imgWrap.appendChild(ph);
       }
 
-      if (item.badge) {
+      const badgeText = String(item.badge || "").trim() || (plat && plat !== "other" ? getAffiliatePlatformLabel(plat) : "");
+      if (badgeText) {
         const b = document.createElement("span");
-        b.className = "showcase-badge";
-        b.textContent = item.badge;
+        b.className = "showcase-badge" + (plat && plat !== "other" ? ` plat-${plat}` : "");
+        b.textContent = badgeText;
         imgWrap.appendChild(b);
       }
       if (item.hot) {
@@ -1743,7 +1883,7 @@
       const mainUrl = sanitizeUrl(item.url);
       const aBuy = document.createElement("a");
       aBuy.className = "showcase-btn";
-      aBuy.textContent = "Xem ngay";
+      aBuy.textContent = (plat && plat !== "other") ? "🛒 Mua ngay" : "Xem ngay";
       aBuy.href = mainUrl || "#";
       if (mainUrl) {
         aBuy.target = "_blank";
@@ -1782,9 +1922,9 @@
         btnDel.addEventListener("click", () => {
           openConfirmDelete(item.title || "thẻ này", () => {
             activeConfig.showcase.items.splice(idx, 1);
-            persistPreviewConfig();
+            persistPreviewConfig({ immediateSync: true });
             renderAll();
-            showToast("Đã xóa thẻ!");
+            showToast("Đã xóa sản phẩm!");
           });
         });
         editBar.appendChild(btnEd);
@@ -3638,11 +3778,13 @@
     const isEdit = index >= 0 && items[index];
     const item = isEdit
       ? items[index]
-      : { img: "", badge: "TikTok", price: "", title: "", url: "https://", video: "", hot: false };
+      : { platform: "tiktok", img: "", badge: "TikTok Shop", price: "", title: "", url: "https://", video: "", hot: false };
 
-    $("quick-showcase-title").textContent = isEdit ? "✏️ Sửa thẻ gợi ý" : "➕ Thêm thẻ gợi ý (Lưới 2 cột)";
+    const detectedPlat = getShowcaseItemPlatform(item);
+    $("quick-showcase-title").textContent = isEdit ? "✏️ Sửa sản phẩm tiếp thị liên kết" : "🛍️ Thêm sản phẩm tiếp thị liên kết";
+    if ($("qs-platform")) $("qs-platform").value = isEdit ? detectedPlat : "tiktok";
     $("qs-img").value = item.img || "";
-    $("qs-badge").value = item.badge || "";
+    $("qs-badge").value = item.badge || (isEdit && detectedPlat !== "other" ? getAffiliatePlatformLabel(detectedPlat) : "");
     $("qs-price").value = item.price || "";
     $("qs-title").value = item.title || "";
     $("qs-url").value = item.url || "https://";
@@ -3700,6 +3842,52 @@
     $("btn-quick-add-link").addEventListener("click", () => openQuickLinkDialog(-1));
     $("btn-quick-add-drive").addEventListener("click", () => openQuickDriveDialog(-1));
     $("btn-quick-add-showcase").addEventListener("click", () => openQuickShowcaseDialog(-1));
+    if ($("btn-showcase-empty-add")) {
+      $("btn-showcase-empty-add").addEventListener("click", () => openQuickShowcaseDialog(-1));
+    }
+
+    // Chuyển tab phân mục Giới thiệu / Kho Drive / Sản phẩm
+    document.querySelectorAll(".bio-seg-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeBioTab = btn.dataset.bioTab || "all";
+        if (activeBioTab === "shop") {
+          renderShowcase(activeConfig.showcase || {});
+        }
+        applyBioTabState();
+      });
+    });
+
+    document.querySelectorAll(".sticky-jump-pills .jump-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        if (activeBioTab !== "all") {
+          activeBioTab = "all";
+          applyBioTabState();
+        }
+      });
+    });
+
+    // Tự nhận diện sàn tiếp thị liên kết khi dán link sản phẩm
+    const defaultAffBadges = new Set(["", "tiktok", "tiktok shop", "shopee", "lazada", "tiki"]);
+    if ($("qs-url")) {
+      $("qs-url").addEventListener("input", () => {
+        const detected = detectAffiliatePlatform($("qs-url").value);
+        if (!detected) return;
+        if ($("qs-platform")) $("qs-platform").value = detected;
+        const curBadge = ($("qs-badge").value || "").trim().toLowerCase();
+        if (defaultAffBadges.has(curBadge)) {
+          $("qs-badge").value = getAffiliatePlatformLabel(detected);
+        }
+      });
+    }
+    if ($("qs-platform")) {
+      $("qs-platform").addEventListener("change", () => {
+        const val = $("qs-platform").value;
+        const curBadge = ($("qs-badge").value || "").trim().toLowerCase();
+        if (defaultAffBadges.has(curBadge)) {
+          $("qs-badge").value = val === "other" ? "" : getAffiliatePlatformLabel(val);
+        }
+      });
+    }
 
     // Sticky mini bar khi cuộn trang
     window.addEventListener("scroll", () => {
@@ -3721,20 +3909,24 @@
       const titleVal = $("qs-title").value.trim();
       const urlVal = $("qs-url").value.trim();
       if (!titleVal || !urlVal) {
-        showToast("Vui lòng nhập Tên sản phẩm/gợi ý và Link.");
+        showToast("Vui lòng nhập Tên sản phẩm và Link tiếp thị.");
         return;
       }
       if (!activeConfig.showcase) {
         activeConfig.showcase = { enabled: true, title: "Sản phẩm & Gợi ý nổi bật", items: [] };
       }
+      activeConfig.showcase.enabled = true;
       if (!Array.isArray(activeConfig.showcase.items)) {
         activeConfig.showcase.items = [];
       }
       const existing = activeConfig.showcase.items[editingShowcaseIndex];
+      const badgeVal = $("qs-badge").value.trim();
+      const platVal = ($("qs-platform") && $("qs-platform").value) || detectAffiliatePlatform(urlVal, badgeVal) || "other";
       const entry = {
         id: editingShowcaseIndex >= 0 && existing ? existing.id : "sc-" + Date.now(),
+        platform: platVal,
         img: $("qs-img").value.trim(),
-        badge: $("qs-badge").value.trim(),
+        badge: badgeVal,
         price: $("qs-price").value.trim(),
         title: titleVal,
         url: urlVal,
@@ -3746,13 +3938,14 @@
       } else {
         activeConfig.showcase.items.push(entry);
       }
+      if (activeBioTab === "drive") activeBioTab = "shop";
       persistPreviewConfig({ immediateSync: true });
       renderAll();
       $("quick-showcase-dialog").close();
       if (alsoDownloadFile) {
         downloadConfigFile();
       } else {
-        showToast(editingShowcaseIndex >= 0 ? "Đã cập nhật thẻ!" : "Đã thêm thẻ mới vào lưới 2 cột!");
+        showToast(editingShowcaseIndex >= 0 ? "Đã cập nhật sản phẩm!" : "Đã thêm sản phẩm tiếp thị liên kết!");
       }
     }
 
