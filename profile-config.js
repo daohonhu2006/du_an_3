@@ -11,7 +11,7 @@ window.PROFILE_CONFIG = {
     "bgMode": "custom",
     "customBgColor": "#fefce8",
     "bgImage": "",
-    "bgOverlay": 55,
+    "bgOverlay": 27,
     "bgBlur": 2,
     "cardRadius": "rounded",
     "cardSurface": "solid",
