@@ -65,7 +65,9 @@
   const IDB_CONFIG_KEY = "config_snapshot";
   const IDB_SRC_PREFIX = "__idb__:";
   const IDB_BG_MARKER = "__idb_bg__";
-  const MAX_EMBED_AUDIO_BYTES = Math.round(3.4 * 1024 * 1024);
+  const MAX_EMBED_AUDIO_BYTES = Math.round(5.5 * 1024 * 1024);
+  const MAX_VERCEL_AUDIO_BYTES = Math.round(3.15 * 1024 * 1024);
+  const MAX_AUTO_OPTIMIZE_AUDIO_BYTES = 12 * 1024 * 1024;
   const MAX_LOCAL_AUDIO_BYTES = 50 * 1024 * 1024;
   const REMOTE_VERCEL_SYNC_URL = "https://duan3-nine.vercel.app/api/sync";
   const OWNER_SESSION_KEY = "du_an_3_owner_session_v1";
@@ -532,7 +534,46 @@
     $("github-sync-dialog").showModal();
   }
 
-  async function buildPublishableConfig() {
+  function dataUrlToBlob(dataUrl) {
+    const comma = String(dataUrl || "").indexOf(",");
+    if (comma < 0) return null;
+    const meta = dataUrl.slice(5, comma);
+    const b64 = dataUrl.slice(comma + 1);
+    const mime = meta.split(";")[0] || "audio/mpeg";
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+
+  async function resolveEmbeddableAudioDataUrl(blob, dataUrlFallback, maxBytes) {
+    let sourceBlob = blob || null;
+    if (!sourceBlob && typeof dataUrlFallback === "string" && dataUrlFallback.startsWith("data:")) {
+      sourceBlob = dataUrlToBlob(dataUrlFallback);
+    }
+    if (!sourceBlob) return "";
+    if (sourceBlob.size <= maxBytes) {
+      if (typeof dataUrlFallback === "string" && dataUrlFallback.startsWith("data:")) {
+        return dataUrlFallback;
+      }
+      return await blobToDataUrl(sourceBlob);
+    }
+    if (sourceBlob.size <= MAX_AUTO_OPTIMIZE_AUDIO_BYTES) {
+      try {
+        if ($("toast")) showToast("⏳ Đang tối ưu dung lượng bài hát để đồng bộ lên web...");
+        const ab = await sourceBlob.arrayBuffer();
+        const optBlob = await convertArrayBufferToMp3Blob(ab, Math.max(512 * 1024, maxBytes - 160 * 1024));
+        if (optBlob && optBlob.size <= maxBytes) {
+          return await blobToDataUrl(optBlob);
+        }
+      } catch (_err) {
+        // Bỏ qua nếu trình duyệt không giải mã được, rơi về thông báo bên dưới
+      }
+    }
+    return "";
+  }
+
+  async function buildPublishableConfig({ maxAudioBytes = MAX_EMBED_AUDIO_BYTES } = {}) {
     await idbPendingWritePromise;
     const cfg = cloneData(activeConfig);
     cfg.showEditButton = false;
@@ -553,17 +594,17 @@
           tr.src.startsWith(IDB_SRC_PREFIX) ||
           (cached && tr.src === cached.name) ||
           (localTempAudioName && tr.src === localTempAudioName);
-        if (isLocalMarker) {
-          const blob = (cached && cached.blob) || idbAudioBlob;
-          if (blob && blob.size <= MAX_EMBED_AUDIO_BYTES) {
-            try {
-              const dataUrl = await blobToDataUrl(blob);
-              keptTracks.push({ ...tr, src: dataUrl });
-            } catch (_err) {
-              // Bỏ qua bài lỗi đọc
+        if (isLocalMarker || tr.src.startsWith("data:")) {
+          const blob = isLocalMarker ? ((cached && cached.blob) || idbAudioBlob) : null;
+          try {
+            const embeddedUrl = await resolveEmbeddableAudioDataUrl(blob, isLocalMarker ? "" : tr.src, maxAudioBytes);
+            if (embeddedUrl) {
+              keptTracks.push({ ...tr, src: embeddedUrl });
+            } else if ($("toast")) {
+              showToast("⚠ Bài hát quá lớn so với mức đồng bộ — hãy up lên Google Drive rồi dán link /file/d/... (hỗ trợ 50MB+). Các mục khác vẫn được lưu!");
             }
-          } else if ($("toast") && blob) {
-            showToast("⚠ File nhạc > 3.4MB quá nặng để nhúng trực tiếp — hãy up lên Google Drive rồi dán link file Drive vào mục 🎵 Nhạc (hỗ trợ 50MB+). Các mục khác vẫn được lưu!");
+          } catch (_err) {
+            // Bỏ qua bài lỗi đọc
           }
         } else {
           keptTracks.push(tr);
@@ -584,18 +625,23 @@
       const isLocalMarker =
         mu.src.startsWith(IDB_SRC_PREFIX) ||
         (localTempAudioName && mu.src === localTempAudioName);
-      if (isLocalMarker) {
-        if (idbAudioBlob && idbAudioBlob.size <= MAX_EMBED_AUDIO_BYTES) {
-          try {
-            mu.src = await blobToDataUrl(idbAudioBlob);
-          } catch (_err) {
+      if (isLocalMarker || mu.src.startsWith("data:")) {
+        try {
+          const embeddedUrl = await resolveEmbeddableAudioDataUrl(
+            isLocalMarker ? idbAudioBlob : null,
+            isLocalMarker ? "" : mu.src,
+            maxAudioBytes
+          );
+          if (embeddedUrl) {
+            mu.src = embeddedUrl;
+          } else {
+            if ($("toast")) {
+              showToast("⚠ Bài hát quá lớn so với mức đồng bộ — hãy up lên Google Drive rồi dán link /file/d/... (hỗ trợ 50MB+). Các mục khác vẫn được lưu!");
+            }
             mu.src = "";
             mu.enabled = false;
           }
-        } else {
-          if ($("toast") && idbAudioBlob) {
-            showToast("⚠ File nhạc > 3.4MB quá nặng để nhúng trực tiếp — hãy up lên Google Drive rồi dán link file Drive vào mục 🎵 Nhạc (hỗ trợ 50MB+). Các mục khác vẫn được lưu!");
-          }
+        } catch (_err) {
           mu.src = "";
           mu.enabled = false;
         }
@@ -664,7 +710,10 @@
     let pushedOk = false;
     setSyncTopLabel("⏳ Đang lưu...");
     try {
-      const publishCfg = await buildPublishableConfig();
+      const usingVercelApi = !token && vercelServerSyncReady;
+      const publishCfg = await buildPublishableConfig({
+        maxAudioBytes: usingVercelApi ? MAX_VERCEL_AUDIO_BYTES : MAX_EMBED_AUDIO_BYTES,
+      });
       const fileContent = serializeConfigFile(publishCfg);
 
       if (!token && vercelServerSyncReady) {
@@ -3648,7 +3697,7 @@
     return out;
   }
 
-  async function convertArrayBufferToMp3Blob(arrayBuffer) {
+  async function convertArrayBufferToMp3Blob(arrayBuffer, targetMaxBytes = 0) {
     if (typeof window.lamejs === "undefined" || !window.lamejs.Mp3Encoder) {
       throw new Error("Bộ chuyển MP3 chưa tải xong hoặc đang offline. Bạn vẫn có thể phát trực tiếp file .mp4 nhé!");
     }
@@ -3664,10 +3713,24 @@
       if (ctx.close) ctx.close().catch(() => {});
     }
 
-    const channels = Math.min(2, Math.max(1, decoded.numberOfChannels));
+    let bitrateKbps = 128;
+    let channels = Math.min(2, Math.max(1, decoded.numberOfChannels));
+    let targetSampleRate = [32000, 44100, 48000].includes(decoded.sampleRate) ? decoded.sampleRate : 44100;
+
+    if (targetMaxBytes > 0) {
+      const durationSec = Math.max(1, decoded.duration || 180);
+      const maxKbps = Math.floor((targetMaxBytes * 0.92 * 8) / durationSec / 1000);
+      const validRates = [128, 112, 96, 80, 64, 48, 32];
+      bitrateKbps = validRates.find((r) => r <= maxKbps) || 32;
+      if (bitrateKbps < 64) {
+        channels = 1;
+        targetSampleRate = 32000;
+      }
+    }
+
     let bufferToEncode = decoded;
-    if (![32000, 44100, 48000].includes(decoded.sampleRate)) {
-      const offline = new OfflineAudioContext(channels, Math.ceil(decoded.duration * 44100), 44100);
+    if (decoded.sampleRate !== targetSampleRate || decoded.numberOfChannels !== channels) {
+      const offline = new OfflineAudioContext(channels, Math.ceil(decoded.duration * targetSampleRate), targetSampleRate);
       const srcNode = offline.createBufferSource();
       srcNode.buffer = decoded;
       srcNode.connect(offline.destination);
@@ -3675,7 +3738,7 @@
       bufferToEncode = await offline.startRendering();
     }
 
-    const enc = new window.lamejs.Mp3Encoder(channels, bufferToEncode.sampleRate, 128);
+    const enc = new window.lamejs.Mp3Encoder(channels, bufferToEncode.sampleRate, bitrateKbps);
     const left = floatToInt16(bufferToEncode.getChannelData(0));
     const right = channels === 2 ? floatToInt16(bufferToEncode.getChannelData(1)) : null;
 
@@ -3726,7 +3789,7 @@
       hint.textContent = `⚠ ${parsed.message}`;
     } else if (parsed.mode === "audio") {
       if (val.startsWith("data:") || useTemp) {
-        hint.textContent = "✓ File nhạc từ máy (<= 3.4MB có thể đồng bộ trực tiếp lên web; file 3.4MB–50MB lưu phát ngay trên máy này — để mọi người cùng nghe bài 50MB hãy up lên Google Drive rồi dán link /file/d/...!).";
+        hint.textContent = "✓ File nhạc <= 5MB lưu & đồng bộ trực tiếp lên web (tự tối ưu nhẹ khi cần để mọi người vào trang nghe ngay); bài > 5MB–50MB nên dùng link Google Drive!";
       } else if (/\.mp4(\?|$)/i.test(val)) {
         hint.textContent = "ℹ Link MP4 trực tiếp — bấm '🔄 Chuyển MP3 & Phát luôn' để đổi sang MP3 và lưu phát ngay!";
       } else {
