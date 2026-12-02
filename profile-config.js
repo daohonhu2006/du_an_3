@@ -9,7 +9,7 @@ window.PROFILE_CONFIG = {
     "accentPrimary": "#22c55e",
     "accentSecondary": "#14b8a6",
     "bgMode": "custom",
-    "customBgColor": "#2dd4bf",
+    "customBgColor": "#00f2ea",
     "bgImage": "",
     "bgOverlay": 55,
     "bgBlur": 2,
