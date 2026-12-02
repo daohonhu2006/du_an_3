@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261202e">
+  <link rel="stylesheet" href="styles.css?v=20261202f">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -179,7 +179,7 @@
               </button>
             </div>
           </div>
-          <audio id="bio-audio-el" preload="metadata"></audio>
+          <audio id="bio-audio-el" preload="auto" playsinline></audio>
         </div>
 
         <div id="music-embed-card" class="music-embed-card hidden">
@@ -1013,8 +1013,8 @@
             <span>🔁 Lặp lại liên tục (tự nghe lại khi hết bài)</span>
           </label>
           <label class="checkbox-field">
-            <input type="checkbox" id="mu-autoplay">
-            <span>👆 Tự phát khi người xem chạm lần đầu</span>
+            <input type="checkbox" id="mu-autoplay" checked>
+            <span>▶ Tự động phát nhạc khi mở trang (hoặc khi chạm)</span>
           </label>
         </div>
 
@@ -1193,7 +1193,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261202e"></script>
-  <script src="app.js?v=20261202e"></script>
+  <script src="profile-config.js?v=20261202f"></script>
+  <script src="app.js?v=20261202f"></script>
 </body>
 </html>

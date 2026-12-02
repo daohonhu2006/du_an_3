@@ -91,6 +91,7 @@
   let previewMp3BlobUrl = null;
   let currentAudioKey = "";
   let autoplayHookAttached = false;
+  let autoplayUserPaused = false;
   let toastTimer = null;
   let idbAudioName = "";
   let idbAudioBlob = null;
@@ -1949,22 +1950,30 @@
     return "";
   }
 
-  function parseMusicSource(rawSrc) {
+  function parseMusicSource(rawSrc, opts = {}) {
     const src = String(rawSrc || "").trim();
     if (!src) return { mode: "none" };
     if (src.startsWith(IDB_SRC_PREFIX)) {
       return { mode: "none", pendingIdb: true };
     }
+    const wantAutoplay = opts.autoplay !== false;
+    const wantLoop = opts.loop !== false;
 
     // YouTube
     const ytMatch = src.match(
       /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i
     );
     if (ytMatch) {
+      const ytParams = ["rel=0", "playsinline=1"];
+      if (wantAutoplay) ytParams.push("autoplay=1");
+      if (wantLoop) {
+        ytParams.push("loop=1");
+        ytParams.push(`playlist=${ytMatch[1]}`);
+      }
       return {
         mode: "embed",
         provider: "YouTube",
-        embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}`,
+        embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?${ytParams.join("&")}`,
         height: 215,
       };
     }
@@ -1985,7 +1994,7 @@
       return {
         mode: "embed",
         provider: "SoundCloud",
-        embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(src)}&color=%2300d2d3&auto_play=false`,
+        embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(src)}&color=%2300d2d3&auto_play=${wantAutoplay ? "true" : "false"}`,
         height: 166,
       };
     }
@@ -2080,6 +2089,8 @@
     }
     mu.tracks = tracks;
     mu.activeTrackIndex = activeIdx;
+    mu.loop = mu.loop !== false;
+    mu.autoplayOnInteract = mu.autoplayOnInteract !== false;
     return mu;
   }
 
@@ -2105,13 +2116,18 @@
     mu.artist = tr.artist || "";
     mu.src = tr.src || "";
     mu.enabled = true;
+    autoplayUserPaused = false;
     renderMusicSection(mu);
     if (autoPlay) {
       const audioEl = $("bio-audio-el");
-      const parsed = parseMusicSource(resolveTrackPlaybackSrc(tr, tr.id));
+      const parsed = parseMusicSource(resolveTrackPlaybackSrc(tr, tr.id), {
+        autoplay: true,
+        loop: mu.loop !== false,
+      });
       if (parsed.mode === "audio" && audioEl && audioEl.src) {
         audioEl.currentTime = 0;
-        audioEl.play().catch(() => {});
+        const p = audioEl.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
       }
     }
   }
@@ -2189,6 +2205,55 @@
     }
   }
 
+  function detachAutoplayGestureHooks(fn) {
+    ["pointerdown", "touchstart", "click", "keydown"].forEach((ev) => {
+      document.removeEventListener(ev, fn, true);
+    });
+  }
+
+  function attemptAutoplayMusic() {
+    const audioEl = $("bio-audio-el");
+    const music = normalizeMusicConfig(activeConfig.music || {});
+    if (!audioEl || !music.enabled || music.autoplayOnInteract === false || !currentAudioKey || autoplayUserPaused) {
+      return;
+    }
+    if (!audioEl.paused) return;
+    const playPromise = audioEl.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        if (autoplayHookAttached) return;
+        autoplayHookAttached = true;
+        const unlock = (e) => {
+          const tgt = e && e.target;
+          if (tgt && tgt.closest && tgt.closest("#btn-music-play, #floating-music-disc, #btn-music-replay, #btn-music-prev, #btn-music-next")) {
+            return;
+          }
+          const curMusic = normalizeMusicConfig(activeConfig.music || {});
+          if (!curMusic.enabled || curMusic.autoplayOnInteract === false || !currentAudioKey || autoplayUserPaused) {
+            detachAutoplayGestureHooks(unlock);
+            autoplayHookAttached = false;
+            return;
+          }
+          if (audioEl.paused) {
+            const retry = audioEl.play();
+            if (retry && typeof retry.then === "function") {
+              retry.then(() => {
+                detachAutoplayGestureHooks(unlock);
+                autoplayHookAttached = false;
+              }).catch(() => {});
+            }
+          } else {
+            detachAutoplayGestureHooks(unlock);
+            autoplayHookAttached = false;
+          }
+        };
+        ["pointerdown", "touchstart", "click", "keydown"].forEach((ev) => {
+          document.addEventListener(ev, unlock, { passive: true, capture: true });
+        });
+      });
+    }
+  }
+
   function renderMusicSection(rawMusic) {
     const music = normalizeMusicConfig(rawMusic);
     const sec = $("music-section");
@@ -2204,7 +2269,10 @@
     syncDiscCoverImages();
 
     const resolvedSrc = resolveTrackPlaybackSrc(activeTrack || music.src, activeTrack && activeTrack.id);
-    const parsed = parseMusicSource(resolvedSrc);
+    const parsed = parseMusicSource(resolvedSrc, {
+      autoplay: music.autoplayOnInteract !== false,
+      loop: music.loop !== false,
+    });
 
     if (!music.enabled || parsed.mode === "none" || parsed.mode === "unsupported") {
       if (!audioEl.paused) audioEl.pause();
@@ -2273,6 +2341,7 @@
     applyDownloadButtonState($("btn-music-download"), parsed.audioUrl, music.title);
 
     audioEl.loop = trackCount < 2 ? music.loop !== false : false;
+    audioEl.autoplay = music.autoplayOnInteract !== false;
     if (currentAudioKey !== parsed.audioUrl) {
       currentAudioKey = parsed.audioUrl;
       audioEl.src = parsed.audioUrl;
@@ -2283,15 +2352,8 @@
       $("btn-music-play").textContent = "▶";
     }
 
-    if (music.autoplayOnInteract && !autoplayHookAttached) {
-      autoplayHookAttached = true;
-      const tryPlayOnce = () => {
-        if (activeConfig.music && activeConfig.music.enabled && activeConfig.music.autoplayOnInteract && audioEl.paused && currentAudioKey) {
-          audioEl.play().catch(() => {});
-        }
-        document.removeEventListener("pointerdown", tryPlayOnce);
-      };
-      document.addEventListener("pointerdown", tryPlayOnce, { passive: true });
+    if (music.autoplayOnInteract !== false) {
+      attemptAutoplayMusic();
     }
   }
 
@@ -3547,7 +3609,7 @@
       $("mu-artist").value = "";
       $("mu-src").value = "";
       $("mu-loop").checked = mu.loop !== false;
-      $("mu-autoplay").checked = Boolean(mu.autoplayOnInteract);
+      $("mu-autoplay").checked = mu.autoplayOnInteract !== false;
       setDialogMusicPreview("");
     } else {
       const initialSrc = String(mu.src || "");
@@ -3556,7 +3618,7 @@
       $("mu-artist").value = mu.artist || "";
       $("mu-src").value = initialSrc.startsWith(IDB_SRC_PREFIX) ? initialSrc.slice(IDB_SRC_PREFIX.length) : initialSrc;
       $("mu-loop").checked = mu.loop !== false;
-      $("mu-autoplay").checked = Boolean(mu.autoplayOnInteract);
+      $("mu-autoplay").checked = mu.autoplayOnInteract !== false;
 
       const previewUrl = localTempAudioUrl && localTempAudioName && ($("mu-src").value === localTempAudioName || initialSrc.startsWith(IDB_SRC_PREFIX))
         ? localTempAudioUrl
@@ -3573,6 +3635,7 @@
   }
 
   function pushConvertedMp3IntoPlayer(srcValueToSave) {
+    autoplayUserPaused = false;
     activeConfig.music = {
       enabled: true,
       title: $("mu-title").value.trim() || "Nhạc nền MP3",
@@ -3965,8 +4028,13 @@
     const toggleBioAudio = () => {
       if (!audioEl.src) return;
       if (audioEl.paused) {
-        audioEl.play().catch(() => showToast("Không phát được file nhạc — hãy kiểm tra lại link hoặc file MP3."));
+        autoplayUserPaused = false;
+        const p = audioEl.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => showToast("Không phát được file nhạc — hãy kiểm tra lại link hoặc file MP3."));
+        }
       } else {
+        autoplayUserPaused = true;
         audioEl.pause();
       }
     };
@@ -3975,8 +4043,12 @@
     $("floating-music-disc").addEventListener("click", toggleBioAudio);
     $("btn-music-replay").addEventListener("click", () => {
       if (!audioEl.src) return;
+      autoplayUserPaused = false;
       audioEl.currentTime = 0;
-      audioEl.play().catch(() => showToast("Không phát được file nhạc."));
+      const p = audioEl.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => showToast("Không phát được file nhạc."));
+      }
       showToast("Đang phát lại từ đầu!");
     });
     audioEl.addEventListener("play", () => {
@@ -3994,8 +4066,14 @@
       playerCard.classList.remove("is-playing");
       $("floating-music-disc").classList.remove("is-playing");
       const mu = normalizeMusicConfig(activeConfig.music || {});
-      if (mu.tracks.length >= 2 && mu.loop !== false) {
-        switchMusicTrack(mu.activeTrackIndex + 1, true);
+      if (mu.loop !== false) {
+        if (mu.tracks.length >= 2) {
+          switchMusicTrack(mu.activeTrackIndex + 1, true);
+        } else if (audioEl.src) {
+          audioEl.currentTime = 0;
+          const p = audioEl.play();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        }
       }
     });
     audioEl.addEventListener("loadedmetadata", () => {
@@ -4187,6 +4265,7 @@
         }
       }
 
+      autoplayUserPaused = false;
       activeConfig.music = {
         enabled: nextEnabled,
         title: entryTitle,
@@ -4207,7 +4286,8 @@
           const audioEl = $("bio-audio-el");
           if (audioEl && audioEl.src) {
             audioEl.currentTime = 0;
-            audioEl.play().catch(() => {});
+            const p = audioEl.play();
+            if (p && typeof p.catch === "function") p.catch(() => {});
           }
         }
         if (activeConfig.music.enabled) {
