@@ -2109,7 +2109,8 @@
     const wrap = $("quick-actions");
     wrap.replaceChildren();
 
-    const phone = cleanPhone(qc.phone);
+    const phoneRaw = cleanPhone(qc.phone);
+    const phone = phoneRaw && phoneRaw !== "0900000000" ? phoneRaw : "";
     if (phone) {
       const a = document.createElement("a");
       a.className = "quick-btn";
@@ -2119,7 +2120,8 @@
       wrap.appendChild(a);
     }
 
-    const zalo = cleanPhone(qc.zaloPhone);
+    const zaloRaw = cleanPhone(qc.zaloPhone);
+    const zalo = zaloRaw && zaloRaw !== "0900000000" ? zaloRaw : "";
     if (zalo) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -2130,7 +2132,8 @@
       wrap.appendChild(btn);
     }
 
-    const msgUrl = sanitizeUrl(qc.messengerUrl);
+    const msgCandidate = sanitizeUrl(qc.messengerUrl);
+    const msgUrl = msgCandidate && !/^https?:\/\/(www\.)?m\.me\/?$/i.test(msgCandidate) ? msgCandidate : "";
     if (msgUrl) {
       const a = document.createElement("a");
       a.className = "quick-btn";
@@ -2142,7 +2145,8 @@
       wrap.appendChild(a);
     }
 
-    const email = String(qc.email || "").trim();
+    const emailRaw = String(qc.email || "").trim();
+    const email = emailRaw && emailRaw.toLowerCase() !== "email@example.com" ? emailRaw : "";
     if (email) {
       const a = document.createElement("a");
       a.className = "quick-btn";

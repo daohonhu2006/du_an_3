@@ -14,8 +14,8 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23e63b7a'/><stop offset='1' stop-color='%23ff758f'/></linearGradient></defs><rect width='64' height='64' rx='18' fill='url(%23g)'/><text x='32' y='42' font-family='Arial' font-size='28' font-weight='bold' text-anchor='middle' fill='%23fff'>B</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261202a">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=20261202b">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -56,6 +56,10 @@
 
   <main class="bio-shell">
     <article class="bio-card" aria-label="Hồ sơ cá nhân">
+      <div class="hero-cover" aria-hidden="true">
+        <span class="hero-cover-mesh"></span>
+        <span class="hero-cover-dots"></span>
+      </div>
       <!-- Phần đầu: Avatar + Tên + Tiểu sử -->
       <section class="profile-hero">
         <div class="avatar-ring">
@@ -217,10 +221,10 @@
 
           <div class="drive-hero-actions">
             <a id="drive-main-btn" class="primary-btn drive-main-btn" href="#" target="_blank" rel="noopener noreferrer">
-              📂 Mở Toàn Bộ Kho Drive
+              📂 Mở Google Drive
             </a>
             <button type="button" id="btn-copy-drive-main" class="secondary-btn drive-copy-main" title="Copy link kho Drive" aria-label="Copy link kho Drive">
-              📋 Copy link
+              📋
             </button>
           </div>
         </div>
@@ -1084,7 +1088,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261202a"></script>
-  <script src="app.js?v=20261202a"></script>
+  <script src="profile-config.js?v=20261202b"></script>
+  <script src="app.js?v=20261202b"></script>
 </body>
 </html>
