@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261202b">
+  <link rel="stylesheet" href="styles.css?v=20261202c">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -276,11 +276,39 @@
           <div id="theme-presets-grid" class="theme-presets-grid"></div>
         </div>
 
-        <div class="theme-block">
+        <div class="theme-block color-studio-box">
+          <div class="color-studio-head">
+            <span class="theme-block-label">2. Khung phối màu riêng &amp; Bảng 50 màu theo ý thích</span>
+            <div class="color-studio-tools">
+              <button type="button" id="btn-th-random-palette" class="mini-pill-btn" title="Phối ngẫu nhiên bộ màu hài hòa">🎲 Phối ngẫu nhiên</button>
+              <button type="button" id="btn-th-reset-colors" class="mini-pill-btn" title="Đặt lại về bộ màu chuẩn">🔄 Đặt lại</button>
+            </div>
+          </div>
+
+          <div id="th-live-preview-card" class="th-live-preview" aria-label="Xem trước phối màu">
+            <div id="th-preview-cover" class="th-preview-cover"></div>
+            <div class="th-preview-body">
+              <div id="th-preview-card-box" class="th-preview-card-box">
+                <span id="th-preview-title" class="th-preview-title">Đào Hồ Như</span>
+                <span id="th-preview-btn" class="th-preview-btn">Nút nổi bật</span>
+              </div>
+            </div>
+          </div>
+
           <label class="checkbox-field">
             <input type="checkbox" id="th-use-custom">
-            <span><strong>Bật tự phối màu riêng</strong> (tự chọn màu nhấn &amp; màu nền)</span>
+            <span><strong>Bật tự phối màu riêng</strong> (tự động bật khi bạn chọn màu bên dưới)</span>
           </label>
+
+          <div class="color-target-bar" id="th-color-target-tabs" role="tablist" aria-label="Chọn vùng cần tô màu từ bảng 50 màu">
+            <button type="button" class="color-target-btn active" data-color-target="accent1" role="tab" aria-selected="true">✨ Màu chính</button>
+            <button type="button" class="color-target-btn" data-color-target="accent2" role="tab" aria-selected="false">🌈 Màu phụ</button>
+            <button type="button" class="color-target-btn" data-color-target="bg" role="tab" aria-selected="false">🖼️ Nền trang</button>
+            <button type="button" class="color-target-btn" data-color-target="card" role="tab" aria-selected="false">🃏 Khung thẻ</button>
+            <button type="button" class="color-target-btn" data-color-target="text" role="tab" aria-selected="false">🔤 Màu chữ</button>
+          </div>
+
+          <div id="color-palette-50" class="color-palette-50" role="group" aria-label="Bảng 50 màu chọn nhanh"></div>
 
           <div class="color-swatches-row" id="accent-swatches" aria-label="Gợi ý cặp màu nhanh"></div>
 
@@ -1088,7 +1116,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261202b"></script>
-  <script src="app.js?v=20261202b"></script>
+  <script src="profile-config.js?v=20261202c"></script>
+  <script src="app.js?v=20261202c"></script>
 </body>
 </html>

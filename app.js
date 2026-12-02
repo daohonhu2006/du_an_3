@@ -18,10 +18,21 @@
 
   const ACCENT_SWATCHES = [
     { name: "Neon TikTok", c1: "#00f2ea", c2: "#ff0050" },
+    { name: "Hồng Aurora", c1: "#e63b7a", c2: "#ff758f" },
+    { name: "Xanh Ocean", c1: "#2563eb", c2: "#06b6d4" },
     { name: "Xanh Drive", c1: "#22c55e", c2: "#3b82f6" },
     { name: "Tím Mơ", c1: "#a855f7", c2: "#ec4899" },
     { name: "Cam Nắng", c1: "#f97316", c2: "#eab308" },
     { name: "Xanh Ngọc", c1: "#06b6d4", c2: "#10b981" },
+    { name: "Vàng Luxury", c1: "#f59e0b", c2: "#d97706" },
+  ];
+
+  const PALETTE_50_COLORS = [
+    "#ff0050", "#e63b7a", "#f43f5e", "#fb7185", "#fda4af", "#ec4899", "#db2777", "#f472b6", "#be123c", "#ef4444",
+    "#f97316", "#fb923c", "#fdba74", "#f59e0b", "#fbbf24", "#eab308", "#fde047", "#d97706", "#b45309", "#92400e",
+    "#10b981", "#34d399", "#6ee7b7", "#22c55e", "#4ade80", "#84cc16", "#14b8a6", "#2dd4bf", "#0d9488", "#047857",
+    "#00f2ea", "#06b6d4", "#38bdf8", "#0ea5e9", "#2563eb", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#7c3aed",
+    "#ffffff", "#f8fafc", "#f1f5f9", "#fdf2f8", "#eff6ff", "#ecfdf5", "#fefce8", "#334155", "#1e293b", "#0b0d14",
   ];
 
   const PLATFORM_LABELS = {
@@ -99,6 +110,7 @@
   let syncLabelResetTimer = null;
   let lastPullCheckAt = 0;
   let musicDialogAddMode = false;
+  let activeColorTarget = "accent1";
   const idbTrackBlobs = {};
 
   const $ = (id) => document.getElementById(id);
@@ -2521,7 +2533,85 @@
     $("th-bg-blur").value = String(cs.bgBlur ?? 2);
     $("th-bg-blur-val").textContent = String(cs.bgBlur ?? 2);
 
+    renderColorPalette50();
+    updateThemeLivePreview();
     $("theme-dialog").showModal();
+  }
+
+  function getActiveColorTargetHex() {
+    if (activeColorTarget === "accent1") return $("th-accent-1").value;
+    if (activeColorTarget === "accent2") return $("th-accent-2").value;
+    if (activeColorTarget === "bg") return $("th-custom-bg").value;
+    if (activeColorTarget === "card") return $("th-custom-card").value;
+    if (activeColorTarget === "text") return $("th-custom-text").value;
+    return $("th-accent-1").value;
+  }
+
+  function applyColorToTarget(hex) {
+    const clean = String(hex || "").toLowerCase();
+    if (!/^#[0-9a-f]{6}$/i.test(clean)) return;
+    $("th-use-custom").checked = true;
+    if (activeColorTarget === "accent1") {
+      $("th-accent-1").value = clean;
+    } else if (activeColorTarget === "accent2") {
+      $("th-accent-2").value = clean;
+    } else if (activeColorTarget === "bg") {
+      $("th-bg-mode").value = "custom";
+      $("th-custom-bg").value = clean;
+    } else if (activeColorTarget === "card") {
+      $("th-use-custom-card").checked = true;
+      $("th-custom-card").value = clean;
+    } else if (activeColorTarget === "text") {
+      $("th-use-custom-text").checked = true;
+      $("th-custom-text").value = clean;
+    }
+    syncThemeDialogToConfig();
+  }
+
+  function renderColorPalette50() {
+    const grid = $("color-palette-50");
+    if (!grid) return;
+    grid.replaceChildren();
+    const currentHex = String(getActiveColorTargetHex() || "").toLowerCase();
+    PALETTE_50_COLORS.forEach((hex, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "palette-dot-50" + (hex.toLowerCase() === currentHex ? " active" : "");
+      btn.style.background = hex;
+      btn.title = `Màu #${idx + 1}: ${hex}`;
+      btn.setAttribute("aria-label", `Chọn màu ${hex}`);
+      btn.addEventListener("click", () => applyColorToTarget(hex));
+      grid.appendChild(btn);
+    });
+  }
+
+  function updateThemeLivePreview() {
+    const card = $("th-live-preview-card");
+    if (!card) return;
+    const a1 = $("th-accent-1").value || "#2563eb";
+    const a2 = $("th-accent-2").value || "#06b6d4";
+    const bgMode = $("th-bg-mode").value;
+    const pageBg = bgMode === "custom" ? $("th-custom-bg").value : (bgMode === "dark" ? "#0b0d14" : "#f5f7fb");
+    const isDarkPage = relativeLuminance(pageBg) <= 0.5;
+    const cardBg = $("th-use-custom-card").checked
+      ? $("th-custom-card").value
+      : (isDarkPage ? "#141824" : "#ffffff");
+    const textCol = $("th-use-custom-text").checked
+      ? $("th-custom-text").value
+      : (relativeLuminance(cardBg) > 0.52 ? "#0b1221" : "#f8fafc");
+    const btnText = relativeLuminance(a1) > 0.62 ? "#0f172a" : "#ffffff";
+
+    card.style.background = pageBg;
+    if ($("th-preview-cover")) $("th-preview-cover").style.background = `linear-gradient(135deg, ${a1}, ${a2})`;
+    if ($("th-preview-card-box")) $("th-preview-card-box").style.background = cardBg;
+    if ($("th-preview-title")) {
+      $("th-preview-title").style.color = textCol;
+      $("th-preview-title").textContent = (activeConfig.profile && activeConfig.profile.name) || "Đào Hồ Như";
+    }
+    if ($("th-preview-btn")) {
+      $("th-preview-btn").style.background = `linear-gradient(135deg, ${a1}, ${a2})`;
+      $("th-preview-btn").style.color = btnText;
+    }
   }
 
   function renderThemePresetButtons() {
@@ -2560,6 +2650,8 @@
         persistPreviewConfig();
         renderAll();
         renderThemePresetButtons();
+        renderColorPalette50();
+        updateThemeLivePreview();
       });
       grid.appendChild(btn);
     });
@@ -2626,6 +2718,8 @@
     persistPreviewConfig();
     renderAll();
     renderThemePresetButtons();
+    renderColorPalette50();
+    updateThemeLivePreview();
   }
 
   // -------------------------------------------------------------------
@@ -3949,15 +4043,28 @@
     });
 
     [
-      "th-use-custom",
       "th-accent-1",
       "th-accent-2",
-      "th-bg-mode",
       "th-custom-bg",
-      "th-use-custom-card",
       "th-custom-card",
-      "th-use-custom-text",
       "th-custom-text",
+    ].forEach((id) => {
+      const enablePick = () => {
+        $("th-use-custom").checked = true;
+        if (id === "th-custom-bg") $("th-bg-mode").value = "custom";
+        if (id === "th-custom-card") $("th-use-custom-card").checked = true;
+        if (id === "th-custom-text") $("th-use-custom-text").checked = true;
+        syncThemeDialogToConfig();
+      };
+      $(id).addEventListener("input", enablePick);
+      $(id).addEventListener("change", enablePick);
+    });
+
+    [
+      "th-use-custom",
+      "th-bg-mode",
+      "th-use-custom-card",
+      "th-use-custom-text",
       "th-radius",
       "th-surface",
       "th-font",
@@ -3985,6 +4092,50 @@
       syncThemeDialogToConfig();
       showToast("Đã bỏ ảnh nền!");
     });
+
+    if ($("th-color-target-tabs")) {
+      $("th-color-target-tabs").querySelectorAll("[data-color-target]").forEach((tabBtn) => {
+        tabBtn.addEventListener("click", () => {
+          activeColorTarget = tabBtn.getAttribute("data-color-target") || "accent1";
+          $("th-color-target-tabs").querySelectorAll("[data-color-target]").forEach((b) => {
+            const isActive = b === tabBtn;
+            b.classList.toggle("active", isActive);
+            b.setAttribute("aria-selected", isActive ? "true" : "false");
+          });
+          renderColorPalette50();
+        });
+      });
+    }
+
+    if ($("btn-th-random-palette")) {
+      $("btn-th-random-palette").addEventListener("click", () => {
+        const vibrant = PALETTE_50_COLORS.slice(0, 40);
+        const c1 = vibrant[Math.floor(Math.random() * vibrant.length)];
+        let c2 = vibrant[Math.floor(Math.random() * vibrant.length)];
+        if (c2 === c1) c2 = vibrant[(vibrant.indexOf(c1) + 7) % vibrant.length];
+        $("th-use-custom").checked = true;
+        $("th-accent-1").value = c1;
+        $("th-accent-2").value = c2;
+        syncThemeDialogToConfig();
+        showToast("🎲 Đã phối thử 1 cặp màu mới!");
+      });
+    }
+
+    if ($("btn-th-reset-colors")) {
+      $("btn-th-reset-colors").addEventListener("click", () => {
+        $("th-use-custom").checked = true;
+        $("th-accent-1").value = "#2563eb";
+        $("th-accent-2").value = "#06b6d4";
+        $("th-bg-mode").value = "light";
+        $("th-custom-bg").value = "#f5f7fb";
+        $("th-use-custom-card").checked = false;
+        $("th-custom-card").value = "#ffffff";
+        $("th-use-custom-text").checked = false;
+        $("th-custom-text").value = "#0b1221";
+        syncThemeDialogToConfig();
+        showToast("Đã đặt lại về bộ màu sáng chuẩn!");
+      });
+    }
 
     $("btn-theme-save-live").addEventListener("click", () => {
       if (!requireOwnerMode()) return;
