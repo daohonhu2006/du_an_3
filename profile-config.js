@@ -58,13 +58,13 @@ window.PROFILE_CONFIG = {
   },
   "music": {
     "enabled": false,
-    "title": "bf021a9e0ab285e16a3aae9747f5ef16",
-    "artist": "Tên ca sĩ",
+    "title": "aa6a7e8f04512c3f68c3ffc71e51c16f",
+    "artist": "",
     "src": "",
-    "loop": true,
-    "autoplayOnInteract": true,
     "tracks": [],
-    "activeTrackIndex": 0
+    "activeTrackIndex": 0,
+    "loop": true,
+    "autoplayOnInteract": true
   },
   "showcase": {
     "enabled": true,
