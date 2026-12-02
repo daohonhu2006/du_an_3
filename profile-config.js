@@ -17,7 +17,7 @@ window.PROFILE_CONFIG = {
     "cardSurface": "solid",
     "fontStyle": "sans",
     "heroCoverImage": "",
-    "bgOverlayColor": "#080c16",
+    "bgOverlayColor": "#103289",
     "useCustomCardColor": true,
     "customCardColor": "#fefce8",
     "useCustomTextColor": true,
