@@ -4188,7 +4188,13 @@
         $("gh-token-input").value = "";
         refreshGitHubDialogStatus();
         renderAll();
-        showToast("✅ Đã lưu Token & kết nối GitHub thành công!");
+        if (hasUnsavedDiff()) {
+          showToast("✅ Đã lưu Token — đang tự động đẩy thay đổi của bạn lên GitHub...");
+          await pushToGitHubRepo({ showToastOnSuccess: true });
+        } else {
+          showToast("✅ Đã lưu Token & kết nối GitHub thành công!");
+          await pullFromGitHubRepo(false);
+        }
       } catch (_err) {
         showToast("⚠ Lỗi mạng khi kiểm tra GitHub Token.");
       } finally {
