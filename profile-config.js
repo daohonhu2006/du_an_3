@@ -5,7 +5,7 @@
 window.PROFILE_CONFIG = {
   "theme": "rose-taphub",
   "customStyle": {
-    "useCustomColors": false,
+    "useCustomColors": true,
     "accentPrimary": "#e63b7a",
     "accentSecondary": "#ff6b9d",
     "bgMode": "custom",
