@@ -82,6 +82,7 @@ window.PROFILE_CONFIG = {
       "title": "Kênh TikTok Chính Thức",
       "subtitle": "Xem video mới nhất & theo dõi mình tại đây",
       "url": "https://www.tiktok.com/@hellovn30?_r=1&_t=ZS-9BqzGKSvKFg",
+      "img": "",
       "highlight": true
     },
     {
