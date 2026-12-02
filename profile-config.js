@@ -20,8 +20,8 @@ window.PROFILE_CONFIG = {
     "bgOverlayColor": "#080c16",
     "useCustomCardColor": false,
     "customCardColor": "#ffffff",
-    "useCustomTextColor": false,
-    "customTextColor": "#0f172a",
+    "useCustomTextColor": true,
+    "customTextColor": "#f472b6",
     "linksLayout": "list"
   },
   "music": {
