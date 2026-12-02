@@ -1304,6 +1304,33 @@
     return svg;
   }
 
+  const LINKS_LAYOUTS = [
+    { id: "list", label: "📐 Dạng: 1 cột" },
+    { id: "grid", label: "📐 Dạng: Ô 2 cột" },
+    { id: "pill", label: "📐 Dạng: Viên thuốc" },
+    { id: "photo", label: "📐 Dạng: Thẻ ảnh" },
+  ];
+
+  function applyHeroCoverPhoto(cs) {
+    const coverEl = $("hero-cover");
+    const dotsEl = $("hero-cover-dots");
+    if (!coverEl) return;
+    const raw = String((cs && cs.heroCoverImage) || "").trim();
+    const isValid =
+      raw &&
+      (/^(https?:|data:image\/|blob:)/i.test(raw) || /^[a-z0-9._/-]+\.(png|jpe?g|webp|gif|avif)$/i.test(raw));
+    if (!isValid) {
+      coverEl.classList.remove("has-photo");
+      coverEl.style.backgroundImage = "";
+      if (dotsEl) dotsEl.classList.remove("hidden");
+      return;
+    }
+    const safeCssUrl = raw.replace(/["\\\n\r]/g, "");
+    coverEl.style.backgroundImage = `url("${safeCssUrl}")`;
+    coverEl.classList.add("has-photo");
+    if (dotsEl) dotsEl.classList.add("hidden");
+  }
+
   function applyBackgroundPhoto(cs) {
     const bgPhoto = $("page-bg-photo");
     const bgOverlay = $("page-bg-overlay");
@@ -1335,14 +1362,18 @@
   function applyVisualStyle() {
     const html = document.documentElement;
     const cs = activeConfig.customStyle || {};
+    applyHeroCoverPhoto(cs);
     applyBackgroundPhoto(cs);
     const validThemes = THEME_PRESETS.map((t) => t.id);
     const theme = validThemes.includes(activeConfig.theme) ? activeConfig.theme : "midnight";
+    const validLayouts = LINKS_LAYOUTS.map((l) => l.id);
+    const linksLayout = validLayouts.includes(cs.linksLayout) ? cs.linksLayout : "list";
 
     html.setAttribute("data-theme", theme);
     html.setAttribute("data-radius", cs.cardRadius || "rounded");
     html.setAttribute("data-surface", cs.cardSurface || "glass");
     html.setAttribute("data-font", cs.fontStyle || "sans");
+    html.setAttribute("data-links-layout", linksLayout);
 
     const customProps = [
       "--accent-1",
@@ -1520,6 +1551,13 @@
     $("btn-open-editor").classList.toggle("hidden", !canEdit);
     $("btn-open-music").classList.toggle("hidden", !canEdit);
     $("btn-edit-avatar").classList.toggle("hidden", !canEdit);
+    if ($("btn-edit-cover")) $("btn-edit-cover").classList.toggle("hidden", !canEdit);
+    if ($("btn-links-layout-cycle")) {
+      const curLayout = (cfg.customStyle && cfg.customStyle.linksLayout) || "list";
+      const foundLayout = LINKS_LAYOUTS.find((l) => l.id === curLayout) || LINKS_LAYOUTS[0];
+      $("btn-links-layout-cycle").textContent = foundLayout.label;
+      $("btn-links-layout-cycle").classList.toggle("hidden", !canEdit);
+    }
     $("btn-save-top").classList.toggle("hidden", !canEdit);
     if ($("btn-save-top-label")) {
       $("btn-save-top-label").textContent = vercelServerSyncReady
@@ -2217,8 +2255,26 @@
       el.className = "link-card" + (item.highlight ? " is-highlight" : "");
 
       const badge = document.createElement("span");
-      badge.className = `link-icon-badge plat-${plat}`;
-      badge.appendChild(createSvgIcon(plat));
+      const rawThumb = String(item.img || "").trim();
+      const validThumb =
+        rawThumb &&
+        (/^(https?:|data:image\/|blob:)/i.test(rawThumb) || /^[a-z0-9._/-]+\.(png|jpe?g|webp|gif|avif)$/i.test(rawThumb));
+      if (validThumb) {
+        badge.className = "link-icon-badge has-thumb";
+        const thumbImg = document.createElement("img");
+        thumbImg.className = "link-custom-thumb";
+        thumbImg.src = rawThumb;
+        thumbImg.alt = "";
+        thumbImg.loading = "lazy";
+        thumbImg.onerror = () => {
+          badge.className = `link-icon-badge plat-${plat}`;
+          badge.replaceChildren(createSvgIcon(plat));
+        };
+        badge.appendChild(thumbImg);
+      } else {
+        badge.className = `link-icon-badge plat-${plat}`;
+        badge.appendChild(createSvgIcon(plat));
+      }
 
       const txtWrap = document.createElement("span");
       txtWrap.className = "link-text";
@@ -2525,6 +2581,7 @@
     $("th-radius").value = cs.cardRadius || "rounded";
     $("th-surface").value = cs.cardSurface || "glass";
     $("th-font").value = cs.fontStyle || "sans";
+    if ($("th-links-layout")) $("th-links-layout").value = cs.linksLayout || "list";
     $("th-bg-image").value = cs.bgImage || "";
     $("th-bg-overlay-color").value = cs.bgOverlayColor || "#080c16";
     $("th-bg-overlay-color-hex").textContent = cs.bgOverlayColor || "#080c16";
@@ -2714,6 +2771,7 @@
       cardRadius: $("th-radius").value,
       cardSurface: $("th-surface").value,
       fontStyle: $("th-font").value,
+      linksLayout: $("th-links-layout") ? $("th-links-layout").value : ((activeConfig.customStyle && activeConfig.customStyle.linksLayout) || "list"),
     };
     persistPreviewConfig();
     renderAll();
@@ -3205,6 +3263,7 @@
     const p = activeConfig.profile || {};
     const cs = activeConfig.customStyle || {};
     $("md-avatar-url").value = p.avatar || "";
+    if ($("md-cover-url")) $("md-cover-url").value = cs.heroCoverImage || "";
     $("md-bg-url").value = cs.bgImage || "";
     $("md-bg-overlay-color").value = cs.bgOverlayColor || "#080c16";
     $("md-bg-overlay-color-hex").textContent = cs.bgOverlayColor || "#080c16";
@@ -3220,6 +3279,7 @@
     if (!activeConfig.profile) activeConfig.profile = {};
     if (!activeConfig.customStyle) activeConfig.customStyle = {};
     activeConfig.profile.avatar = $("md-avatar-url").value.trim();
+    if ($("md-cover-url")) activeConfig.customStyle.heroCoverImage = $("md-cover-url").value.trim();
     activeConfig.customStyle.bgImage = $("md-bg-url").value.trim();
     activeConfig.customStyle.bgOverlayColor = $("md-bg-overlay-color").value || "#080c16";
     $("md-bg-overlay-color-hex").textContent = activeConfig.customStyle.bgOverlayColor;
@@ -3548,6 +3608,7 @@
     $("ql-title").value = item.title || "";
     $("ql-subtitle").value = item.subtitle || "";
     $("ql-url").value = item.url || "https://";
+    if ($("ql-img")) $("ql-img").value = item.img || "";
     $("ql-highlight").checked = Boolean(item.highlight);
     $("quick-link-dialog").showModal();
   }
@@ -3603,6 +3664,20 @@
     $("btn-open-theme").addEventListener("click", openThemeDialog);
     $("btn-open-music").addEventListener("click", openMusicDialog);
     $("btn-edit-avatar").addEventListener("click", openMediaDialog);
+    if ($("btn-edit-cover")) $("btn-edit-cover").addEventListener("click", openMediaDialog);
+    if ($("btn-links-layout-cycle")) {
+      $("btn-links-layout-cycle").addEventListener("click", () => {
+        if (!requireOwnerMode()) return;
+        if (!activeConfig.customStyle) activeConfig.customStyle = {};
+        const cur = activeConfig.customStyle.linksLayout || "list";
+        const idx = LINKS_LAYOUTS.findIndex((l) => l.id === cur);
+        const next = LINKS_LAYOUTS[(idx + 1) % LINKS_LAYOUTS.length];
+        activeConfig.customStyle.linksLayout = next.id;
+        persistPreviewConfig({ immediateSync: true });
+        renderAll();
+        notifyLocalSave(`Đã đổi ${next.label}!`);
+      });
+    }
     $("btn-music-edit-inline").addEventListener("click", () => openMusicDialog(false));
     $("btn-music-edit-embed").addEventListener("click", () => openMusicDialog(false));
     $("btn-music-empty-add").addEventListener("click", () => openMusicDialog(false));
@@ -3779,10 +3854,29 @@
       syncMediaDialogToConfig();
       showToast("Đã bỏ ảnh nền!");
     });
-    ["md-avatar-url", "md-bg-url", "md-bg-overlay-color", "md-bg-overlay", "md-bg-blur"].forEach((id) => {
+    ["md-avatar-url", "md-cover-url", "md-bg-url", "md-bg-overlay-color", "md-bg-overlay", "md-bg-blur"].forEach((id) => {
+      if (!$(id)) return;
       $(id).addEventListener("input", syncMediaDialogToConfig);
       $(id).addEventListener("change", syncMediaDialogToConfig);
     });
+    if ($("md-cover-file")) {
+      $("md-cover-file").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        resizeImageToDataUrl(file, 960, false, 0.78, (dataUrl) => {
+          $("md-cover-url").value = dataUrl;
+          syncMediaDialogToConfig();
+          showToast("Đã cập nhật ảnh bìa khung trên!");
+        });
+      });
+    }
+    if ($("btn-md-clear-cover")) {
+      $("btn-md-clear-cover").addEventListener("click", () => {
+        $("md-cover-url").value = "";
+        syncMediaDialogToConfig();
+        showToast("Đã bỏ ảnh bìa — dùng lại dải màu gradient!");
+      });
+    }
     $("btn-md-save-live").addEventListener("click", () => {
       if (!requireOwnerMode()) return;
       syncMediaDialogToConfig();
@@ -3956,6 +4050,7 @@
         title: titleVal,
         subtitle: $("ql-subtitle").value.trim(),
         url: urlVal,
+        img: $("ql-img") ? $("ql-img").value.trim() : "",
         highlight: $("ql-highlight").checked,
       };
       if (!Array.isArray(activeConfig.links)) activeConfig.links = [];
@@ -3974,6 +4069,22 @@
       }
     }
 
+    if ($("ql-img-file")) {
+      $("ql-img-file").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        resizeImageToDataUrl(file, 320, true, 0.84, (dataUrl) => {
+          $("ql-img").value = dataUrl;
+          showToast("Đã nạp ảnh cho thẻ!");
+        });
+      });
+    }
+    if ($("btn-ql-clear-img")) {
+      $("btn-ql-clear-img").addEventListener("click", () => {
+        $("ql-img").value = "";
+        showToast("Đã bỏ ảnh riêng — dùng lại icon mặc định!");
+      });
+    }
     $("quick-link-form").addEventListener("submit", (e) => {
       e.preventDefault();
       saveQuickLink(false);
@@ -4068,6 +4179,7 @@
       "th-radius",
       "th-surface",
       "th-font",
+      "th-links-layout",
       "th-bg-image",
       "th-bg-overlay-color",
       "th-bg-overlay",

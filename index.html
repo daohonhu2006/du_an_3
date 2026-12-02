@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261202c">
+  <link rel="stylesheet" href="styles.css?v=20261202d">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -56,9 +56,12 @@
 
   <main class="bio-shell">
     <article class="bio-card" aria-label="Hồ sơ cá nhân">
-      <div class="hero-cover" aria-hidden="true">
+      <div id="hero-cover" class="hero-cover" aria-hidden="true">
         <span class="hero-cover-mesh"></span>
-        <span class="hero-cover-dots"></span>
+        <span id="hero-cover-dots" class="hero-cover-dots"></span>
+        <button type="button" id="btn-edit-cover" class="hero-cover-edit-btn hidden" title="Chèn / đổi ảnh bìa khung trên" aria-label="Đổi ảnh bìa khung trên">
+          🖼️ Đổi ảnh bìa
+        </button>
       </div>
       <!-- Phần đầu: Avatar + Tên + Tiểu sử -->
       <section class="profile-hero">
@@ -186,9 +189,14 @@
       <section id="links-section" class="links-section" aria-label="Các liên kết mạng xã hội">
         <div class="section-header-row">
           <h2 class="section-label">KẾT NỐI VỚI MÌNH</h2>
-          <button type="button" id="btn-quick-add-link" class="section-add-btn hidden" aria-label="Thêm liên kết mới">
-            ➕ Thêm link
-          </button>
+          <div class="section-header-actions">
+            <button type="button" id="btn-links-layout-cycle" class="section-add-btn hidden" title="Đổi dạng hiển thị thẻ liên kết" aria-label="Đổi dạng thẻ liên kết">
+              📐 Dạng: 1 cột
+            </button>
+            <button type="button" id="btn-quick-add-link" class="section-add-btn hidden" aria-label="Thêm liên kết mới">
+              ➕ Thêm link
+            </button>
+          </div>
         </div>
         <div id="links-list" class="links-list"></div>
       </section>
@@ -378,8 +386,8 @@
         </div>
 
         <div class="theme-block">
-          <span class="theme-block-label">2. Kiểu dáng thẻ &amp; Font chữ</span>
-          <div class="field-grid-3">
+          <span class="theme-block-label">3. Kiểu dáng thẻ, Bố cục &amp; Font chữ</span>
+          <div class="field-grid-2">
             <label class="field">
               <span>Độ bo góc</span>
               <select id="th-radius">
@@ -402,6 +410,15 @@
                 <option value="sans">Hiện đại (Sans)</option>
                 <option value="serif">Thanh lịch (Serif)</option>
                 <option value="mono">Công nghệ (Mono)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Dạng thẻ liên kết (Ảnh 2)</span>
+              <select id="th-links-layout">
+                <option value="list">Danh sách 1 cột</option>
+                <option value="grid">Lưới 2 cột (Bento)</option>
+                <option value="pill">Viên thuốc bo tròn</option>
+                <option value="photo">Thẻ ảnh nổi bật</option>
               </select>
             </label>
           </div>
@@ -736,6 +753,17 @@
           <span>Đường dẫn (URL)</span>
           <input type="url" id="ql-url" required placeholder="https://...">
         </label>
+        <div class="avatar-editor-row">
+          <label class="field grow">
+            <span>Ảnh riêng cho thẻ này (tùy chọn)</span>
+            <input type="text" id="ql-img" placeholder="Dán link ảnh hoặc chọn ảnh từ máy">
+          </label>
+          <label class="secondary-btn file-btn">
+            🖼️ Chọn ảnh
+            <input type="file" id="ql-img-file" accept="image/*" hidden>
+          </label>
+          <button type="button" id="btn-ql-clear-img" class="mini-btn del" title="Bỏ ảnh riêng">✕</button>
+        </div>
         <label class="checkbox-field">
           <input type="checkbox" id="ql-highlight">
           <span>Đánh dấu nổi bật (viền sáng)</span>
@@ -839,6 +867,20 @@
           <span>Hoặc dán link ảnh đại diện / tên file (vd: <code>avatar.jpg</code>)</span>
           <input type="text" id="md-avatar-url" placeholder="https://... hoặc để trống">
         </label>
+
+        <hr class="modal-divider">
+
+        <div class="avatar-editor-row">
+          <label class="field grow">
+            <span>Ảnh bìa khung trên (Banner đầu thẻ — chỗ Ảnh 1)</span>
+            <input type="text" id="md-cover-url" placeholder="Dán link ảnh hoặc chọn ảnh bìa từ máy">
+          </label>
+          <label class="secondary-btn file-btn">
+            🖼️ Chọn ảnh bìa
+            <input type="file" id="md-cover-file" accept="image/*" hidden>
+          </label>
+          <button type="button" id="btn-md-clear-cover" class="mini-btn del" title="Bỏ ảnh bìa">✕</button>
+        </div>
 
         <hr class="modal-divider">
 
@@ -1116,7 +1158,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261202c"></script>
-  <script src="app.js?v=20261202c"></script>
+  <script src="profile-config.js?v=20261202d"></script>
+  <script src="app.js?v=20261202d"></script>
 </body>
 </html>
