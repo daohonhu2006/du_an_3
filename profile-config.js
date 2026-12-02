@@ -22,7 +22,7 @@ window.PROFILE_CONFIG = {
     "customCardColor": "#fefce8",
     "useCustomTextColor": true,
     "customTextColor": "#0ea5e9",
-    "linksLayout": "photo"
+    "linksLayout": "list"
   },
   "music": {
     "enabled": false,
