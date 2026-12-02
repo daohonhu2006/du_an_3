@@ -21,7 +21,7 @@ window.PROFILE_CONFIG = {
     "useCustomCardColor": false,
     "customCardColor": "#ffffff",
     "useCustomTextColor": true,
-    "customTextColor": "#f472b6",
+    "customTextColor": "#3b82f6",
     "linksLayout": "list"
   },
   "music": {
