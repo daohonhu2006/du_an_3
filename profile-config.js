@@ -7,7 +7,7 @@ window.PROFILE_CONFIG = {
   "customStyle": {
     "useCustomColors": true,
     "accentPrimary": "#22c55e",
-    "accentSecondary": "#fde047",
+    "accentSecondary": "#14b8a6",
     "bgMode": "light",
     "customBgColor": "#f4f7f6",
     "bgImage": "",
