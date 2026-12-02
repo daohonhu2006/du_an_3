@@ -66,9 +66,10 @@
   const IDB_SRC_PREFIX = "__idb__:";
   const IDB_BG_MARKER = "__idb_bg__";
   const MAX_EMBED_AUDIO_BYTES = Math.round(5.5 * 1024 * 1024);
-  const MAX_VERCEL_AUDIO_BYTES = Math.round(3.15 * 1024 * 1024);
+  const MAX_VERCEL_AUDIO_BYTES = Math.round(2.95 * 1024 * 1024);
   const MAX_AUTO_OPTIMIZE_AUDIO_BYTES = 12 * 1024 * 1024;
   const MAX_LOCAL_AUDIO_BYTES = 50 * 1024 * 1024;
+  const vercelOptimizedAudioCache = new Map();
   const REMOTE_VERCEL_SYNC_URL = "https://duan3-nine.vercel.app/api/sync";
   const OWNER_SESSION_KEY = "du_an_3_owner_session_v1";
   const OWNER_PIN_SESSION_KEY = "du_an_3_owner_pin_v1";
@@ -559,12 +560,18 @@
       return await blobToDataUrl(sourceBlob);
     }
     if (sourceBlob.size <= MAX_AUTO_OPTIMIZE_AUDIO_BYTES) {
+      const cacheKey = `${sourceBlob.size}:${maxBytes}:${sourceBlob.type || ""}`;
+      if (vercelOptimizedAudioCache.has(cacheKey)) {
+        return vercelOptimizedAudioCache.get(cacheKey);
+      }
       try {
         if ($("toast")) showToast("⏳ Đang tối ưu dung lượng bài hát để đồng bộ lên web...");
         const ab = await sourceBlob.arrayBuffer();
-        const optBlob = await convertArrayBufferToMp3Blob(ab, Math.max(512 * 1024, maxBytes - 160 * 1024));
+        const optBlob = await convertArrayBufferToMp3Blob(ab, Math.max(512 * 1024, Math.min(Math.round(2.7 * 1024 * 1024), maxBytes - 180 * 1024)));
         if (optBlob && optBlob.size <= maxBytes) {
-          return await blobToDataUrl(optBlob);
+          const optDataUrl = await blobToDataUrl(optBlob);
+          vercelOptimizedAudioCache.set(cacheKey, optDataUrl);
+          return optDataUrl;
         }
       } catch (_err) {
         // Bỏ qua nếu trình duyệt không giải mã được, rơi về thông báo bên dưới
@@ -956,8 +963,24 @@
         return false;
       }
 
-      if (!json || !json.content) return false;
-      const decodedText = base64ToUtf8(json.content);
+      let rawB64 = json && json.content ? String(json.content) : "";
+      if (!rawB64 && remoteSha) {
+        const blobUrl = `https://api.github.com/repos/${encodeURIComponent(meta.owner)}/${encodeURIComponent(meta.repo)}/git/blobs/${encodeURIComponent(remoteSha)}`;
+        const blobResp = await fetch(blobUrl, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+          },
+          cache: "no-store",
+        });
+        if (blobResp.ok) {
+          const blobJson = await blobResp.json();
+          if (blobJson && blobJson.content) rawB64 = String(blobJson.content);
+        }
+      }
+      if (!rawB64) return false;
+      const decodedText = base64ToUtf8(rawB64);
       const parsedCfg = parseProfileConfigJsText(decodedText);
       if (!parsedCfg) {
         if (forceToast) showToast("File profile-config.js trên GitHub chưa có thay đổi JSON mới.");

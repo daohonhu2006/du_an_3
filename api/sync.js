@@ -56,6 +56,26 @@ module.exports = async function handler(req, res) {
   const filePath = String(process.env.GITHUB_FILE_PATH || "profile-config.js").trim();
   const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${filePath}`;
 
+  async function readGitHubFileText(fileJson) {
+    if (fileJson && fileJson.content) {
+      return Buffer.from(String(fileJson.content).replace(/\s+/g, ""), "base64").toString("utf8");
+    }
+    const sha = String((fileJson && fileJson.sha) || "");
+    if (!sha) return "";
+    const blobUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${encodeURIComponent(sha)}`;
+    const blobResp = await fetch(blobUrl, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${ghToken}`,
+        Accept: "application/vnd.github+json",
+      },
+    });
+    if (!blobResp.ok) return "";
+    const blobJson = await blobResp.json();
+    if (!blobJson || !blobJson.content) return "";
+    return Buffer.from(String(blobJson.content).replace(/\s+/g, ""), "base64").toString("utf8");
+  }
+
   if (req.method === "GET") {
     let wantLatest = Boolean(req.query && req.query.latest === "1");
     if (!wantLatest && req.url) {
@@ -90,9 +110,7 @@ module.exports = async function handler(req, res) {
       }
       const fileJson = await getResp.json();
       const sha = String((fileJson && fileJson.sha) || "");
-      const currentText = fileJson && fileJson.content
-        ? Buffer.from(String(fileJson.content).replace(/\s+/g, ""), "base64").toString("utf8")
-        : "";
+      const currentText = await readGitHubFileText(fileJson);
       const config = parseConfigJsonFromJs(currentText);
       if (!config) {
         return res.status(200).json({ ok: false, sha, hasServerToken: true });
@@ -151,8 +169,8 @@ module.exports = async function handler(req, res) {
     if (getResp.ok) {
       const fileJson = await getResp.json();
       currentSha = String((fileJson && fileJson.sha) || "");
-      if (fileJson && fileJson.content) {
-        const currentText = Buffer.from(String(fileJson.content).replace(/\s+/g, ""), "base64").toString("utf8");
+      const currentText = await readGitHubFileText(fileJson);
+      if (currentText) {
         repoPinHash = extractOwnerPinHashFromConfig(currentText);
       }
     }
