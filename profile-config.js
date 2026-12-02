@@ -6,10 +6,10 @@ window.PROFILE_CONFIG = {
   "theme": "rose-taphub",
   "customStyle": {
     "useCustomColors": true,
-    "accentPrimary": "#84cc16",
-    "accentSecondary": "#fefce8",
+    "accentPrimary": "#e63b7a",
+    "accentSecondary": "#ff758f",
     "bgMode": "custom",
-    "customBgColor": "#3b82f6",
+    "customBgColor": "#fefce8",
     "bgImage": "",
     "bgOverlay": 55,
     "bgBlur": 2,
@@ -21,7 +21,7 @@ window.PROFILE_CONFIG = {
     "useCustomCardColor": true,
     "customCardColor": "#fefce8",
     "useCustomTextColor": true,
-    "customTextColor": "#3b82f6",
+    "customTextColor": "#0ea5e9",
     "linksLayout": "list"
   },
   "music": {
