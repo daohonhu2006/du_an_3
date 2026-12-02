@@ -26,8 +26,8 @@ window.PROFILE_CONFIG = {
   },
   "music": {
     "enabled": false,
-    "title": "bf021a9e0ab285e16a3aae9747f5ef16",
-    "artist": "Tên ca sĩ",
+    "title": "videoplayback",
+    "artist": "",
     "src": "",
     "loop": true,
     "autoplayOnInteract": true,
