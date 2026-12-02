@@ -1650,6 +1650,15 @@
     applyBioTabState();
   }
 
+  function isMobileDevice() {
+    const ua = typeof navigator !== "undefined" && navigator.userAgent ? navigator.userAgent : "";
+    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  }
+
+  function isZaloQrOnlyUrl(url) {
+    return /^https?:\/\/(?:www\.)?zaloapp\.com\/qr\//i.test(String(url || "").trim());
+  }
+
   function renderSocialIconRow(links) {
     const nav = $("social-icon-row");
     nav.replaceChildren();
@@ -1657,15 +1666,15 @@
       const safeUrl = sanitizeUrl(item.url);
       if (!safeUrl) return;
       const plat = PLATFORM_LABELS[item.platform] ? item.platform : "website";
-      const isZalo = plat === "zalo" && /zalo\.me\/\d+/i.test(safeUrl);
+      const isZaloPhone = plat === "zalo" && /zalo\.me\/\d+/i.test(safeUrl);
 
-      const el = isZalo ? document.createElement("button") : document.createElement("a");
+      const el = isZaloPhone ? document.createElement("button") : document.createElement("a");
       el.className = "soc-circle-btn";
       el.title = item.title || PLATFORM_LABELS[plat];
       el.setAttribute("aria-label", item.title || PLATFORM_LABELS[plat]);
       el.appendChild(createSvgIcon(plat));
 
-      if (isZalo) {
+      if (isZaloPhone) {
         el.type = "button";
         const phoneMatch = safeUrl.match(/zalo\.me\/(\d+)/i);
         el.addEventListener("click", () => openZaloModal(phoneMatch ? phoneMatch[1] : ""));
@@ -1673,6 +1682,14 @@
         el.href = safeUrl;
         el.target = "_blank";
         el.rel = "noopener noreferrer";
+        if (isZaloQrOnlyUrl(safeUrl)) {
+          el.addEventListener("click", (e) => {
+            if (!isMobileDevice()) {
+              e.preventDefault();
+              openZaloQrModal(safeUrl);
+            }
+          });
+        }
       }
       nav.appendChild(el);
     });
@@ -2446,6 +2463,14 @@
         if (safeUrl) {
           el.target = "_blank";
           el.rel = "noopener noreferrer";
+          if (isZaloQrOnlyUrl(safeUrl)) {
+            el.addEventListener("click", (e) => {
+              if (!isMobileDevice()) {
+                e.preventDefault();
+                openZaloQrModal(safeUrl);
+              }
+            });
+          }
         } else {
           el.addEventListener("click", (e) => {
             e.preventDefault();
@@ -2988,9 +3013,50 @@
   function openZaloModal(phone) {
     const clean = cleanPhone(phone || (activeConfig.quickContacts && activeConfig.quickContacts.zaloPhone));
     const zaloId = clean.replace(/^\+/, "");
+    const qrBox = $("zalo-qr-box");
+    if (qrBox) {
+      qrBox.replaceChildren();
+      qrBox.classList.add("hidden");
+    }
+    if ($("zalo-modal-desc")) $("zalo-modal-desc").textContent = "Số điện thoại / Zalo của mình:";
     $("zalo-phone-display").textContent = clean || "Chưa có SĐT Zalo";
+    $("zalo-open-link").textContent = "Mở Zalo Ngay";
     $("zalo-open-link").href = zaloId ? `https://zalo.me/${zaloId}` : "https://zalo.me/";
+    $("btn-copy-zalo").textContent = "📋 Copy Số Điện Thoại";
     $("btn-copy-zalo").onclick = () => copyText(clean, "Đã copy số điện thoại Zalo!");
+    $("zalo-dialog").showModal();
+  }
+
+  function openZaloQrModal(zaloQrUrl) {
+    const qrBox = $("zalo-qr-box");
+    if (qrBox) {
+      qrBox.replaceChildren();
+      if (typeof window.QRCode === "function") {
+        try {
+          new window.QRCode(qrBox, {
+            text: zaloQrUrl,
+            width: 196,
+            height: 196,
+            colorDark: "#0f172a",
+            colorLight: "#ffffff",
+            correctLevel: window.QRCode.CorrectLevel.M,
+          });
+          qrBox.classList.remove("hidden");
+        } catch (_err) {
+          qrBox.classList.add("hidden");
+        }
+      } else {
+        qrBox.classList.add("hidden");
+      }
+    }
+    if ($("zalo-modal-desc")) {
+      $("zalo-modal-desc").textContent = "Quét mã QR bằng app Zalo trên điện thoại để kết bạn trực tiếp:";
+    }
+    $("zalo-phone-display").textContent = zaloQrUrl;
+    $("zalo-open-link").textContent = "📱 Mở Zalo (dành cho điện thoại)";
+    $("zalo-open-link").href = zaloQrUrl;
+    $("btn-copy-zalo").textContent = "📋 Copy Link Zalo";
+    $("btn-copy-zalo").onclick = () => copyText(zaloQrUrl, "Đã copy link Zalo!");
     $("zalo-dialog").showModal();
   }
 

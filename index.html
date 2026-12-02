@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261202f">
+  <link rel="stylesheet" href="styles.css?v=20261202g">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
@@ -499,7 +499,8 @@
         <button type="button" class="modal-close" data-close-dialog="zalo-dialog" aria-label="Đóng">✕</button>
       </div>
       <div class="modal-body center-body">
-        <p class="modal-desc">Số điện thoại / Zalo của mình:</p>
+        <div id="zalo-qr-box" class="qr-box hidden" aria-label="Mã QR Zalo"></div>
+        <p id="zalo-modal-desc" class="modal-desc">Số điện thoại / Zalo của mình:</p>
         <div id="zalo-phone-display" class="big-phone-box">0900000000</div>
         <div class="modal-btn-stack">
           <a id="zalo-open-link" class="primary-btn full-w" href="#" target="_blank" rel="noopener noreferrer">
@@ -1193,7 +1194,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261202f"></script>
-  <script src="app.js?v=20261202f"></script>
+  <script src="profile-config.js?v=20261202g"></script>
+  <script src="app.js?v=20261202g"></script>
 </body>
 </html>
