@@ -15,8 +15,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261202g">
+  <link rel="stylesheet" href="styles.css?v=20261202h">
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 </head>
 <body>
@@ -773,10 +774,16 @@
           <span>Mô tả ngắn</span>
           <input type="text" id="ql-subtitle" maxlength="100" placeholder="Xem video mới nhất &amp; theo dõi mình">
         </label>
-        <label class="field">
-          <span>Đường dẫn (URL)</span>
-          <input type="url" id="ql-url" required placeholder="https://...">
-        </label>
+        <div class="avatar-editor-row">
+          <label class="field grow">
+            <span>Đường dẫn (URL)</span>
+            <input type="url" id="ql-url" required placeholder="https://...">
+          </label>
+          <label class="secondary-btn file-btn" title="Chọn ảnh mã QR (Zalo, Facebook, TikTok...) để tự chuyển thành link">
+            📷 Ảnh QR → Link
+            <input type="file" id="ql-qr-file" accept="image/*" hidden>
+          </label>
+        </div>
         <div class="avatar-editor-row">
           <label class="field grow">
             <span>Ảnh riêng cho thẻ này (tùy chọn)</span>
@@ -1077,10 +1084,16 @@
           <span>Tên sản phẩm / Gợi ý</span>
           <input type="text" id="qs-title" required maxlength="120" placeholder="Ví dụ: Tai nghe Bluetooth, Áo thun form rộng...">
         </label>
-        <label class="field">
-          <span>Link sản phẩm / Affiliate (TikTok Shop, Shopee, Lazada...)</span>
-          <input type="url" id="qs-url" required placeholder="https://vt.tiktok.com/... hoặc https://shope.ee/...">
-        </label>
+        <div class="avatar-editor-row">
+          <label class="field grow">
+            <span>Link sản phẩm / Affiliate (TikTok Shop, Shopee, Lazada...)</span>
+            <input type="url" id="qs-url" required placeholder="https://vt.tiktok.com/... hoặc https://shope.ee/...">
+          </label>
+          <label class="secondary-btn file-btn" title="Chọn ảnh mã QR sản phẩm để tự chuyển thành link">
+            📷 Ảnh QR → Link
+            <input type="file" id="qs-qr-file" accept="image/*" hidden>
+          </label>
+        </div>
         <label class="checkbox-field">
           <input type="checkbox" id="qs-hot">
           <span>🔥 Đánh dấu HOT (viền vàng cam nổi bật)</span>
@@ -1194,7 +1207,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="profile-config.js?v=20261202g"></script>
-  <script src="app.js?v=20261202g"></script>
+  <script src="profile-config.js?v=20261202h"></script>
+  <script src="app.js?v=20261202h"></script>
 </body>
 </html>

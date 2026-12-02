@@ -1696,6 +1696,82 @@
     nav.classList.toggle("hidden", nav.children.length === 0);
   }
 
+  function detectLinkPlatformFromUrl(rawUrl) {
+    const u = String(rawUrl || "").toLowerCase();
+    if (/zaloapp\.com|zalo\.me/.test(u)) return "zalo";
+    if (/tiktok\.com|vt\.tiktok\.com/.test(u)) return "tiktok";
+    if (/facebook\.com|fb\.com|fb\.watch|m\.me/.test(u)) return "facebook";
+    if (/instagram\.com/.test(u)) return "instagram";
+    if (/youtube\.com|youtu\.be/.test(u)) return "youtube";
+    if (/threads\.net/.test(u)) return "threads";
+    if (/github\.com/.test(u)) return "github";
+    if (/drive\.google\.com|docs\.google\.com/.test(u)) return "drive";
+    if (/shopee\.|shope\.ee|lazada\.|tiki\.vn/.test(u)) return "shop";
+    return "website";
+  }
+
+  async function decodeQrFromImageFile(file) {
+    if (!file || !file.type || !file.type.startsWith("image/")) {
+      throw new Error("Vui lòng chọn file ảnh (JPG, PNG...).");
+    }
+    const blobUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error("Không đọc được ảnh này."));
+        im.src = blobUrl;
+      });
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      if (!iw || !ih) throw new Error("Ảnh không hợp lệ.");
+
+      const scanRegions = [
+        { sx: 0, sy: 0, sw: iw, sh: ih, scaleTo: 1000 },
+        { sx: Math.floor(iw * 0.55), sy: Math.floor(ih * 0.25), sw: Math.ceil(iw * 0.45), sh: Math.ceil(ih * 0.72), scaleTo: 900 },
+        { sx: Math.floor(iw * 0.15), sy: Math.floor(ih * 0.15), sw: Math.ceil(iw * 0.7), sh: Math.ceil(ih * 0.7), scaleTo: 900 },
+        { sx: 0, sy: Math.floor(ih * 0.3), sw: Math.ceil(iw * 0.55), sh: Math.ceil(ih * 0.7), scaleTo: 900 },
+      ];
+
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const hasBarcode = typeof window.BarcodeDetector === "function";
+      const detector = hasBarcode ? new window.BarcodeDetector({ formats: ["qr_code"] }) : null;
+
+      for (const reg of scanRegions) {
+        const maxSide = Math.max(reg.sw, reg.sh) || 1;
+        const factor = Math.min(4, Math.max(1, reg.scaleTo / maxSide));
+        const cw = Math.max(1, Math.round(reg.sw * factor));
+        const ch = Math.max(1, Math.round(reg.sh * factor));
+        canvas.width = cw;
+        canvas.height = ch;
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.drawImage(img, reg.sx, reg.sy, reg.sw, reg.sh, 0, 0, cw, ch);
+
+        if (detector) {
+          try {
+            const codes = await detector.detect(canvas);
+            if (codes && codes[0] && codes[0].rawValue) {
+              return String(codes[0].rawValue).trim();
+            }
+          } catch (_err) {
+            // Tiếp tục thử jsQR
+          }
+        }
+        if (typeof window.jsQR === "function") {
+          const imgData = ctx.getImageData(0, 0, cw, ch);
+          const code = window.jsQR(imgData.data, cw, ch, { inversionAttempts: "attemptBoth" });
+          if (code && code.data) {
+            return String(code.data).trim();
+          }
+        }
+      }
+      throw new Error("Không thấy mã QR rõ nét trong ảnh — thử cắt gọn vào ô vuông QR rồi chọn lại nhé.");
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+  }
+
   function detectAffiliatePlatform(url, badge) {
     const raw = String(url || "").toLowerCase();
     if (/tiktok\.com|vt\.tiktok\.com|tiktokshop/i.test(raw)) return "tiktok";
@@ -4033,6 +4109,23 @@
       });
     });
 
+    if ($("qs-qr-file")) {
+      $("qs-qr-file").addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        try {
+          const decoded = await decodeQrFromImageFile(file);
+          const clean = sanitizeUrl(decoded) || decoded;
+          $("qs-url").value = clean;
+          $("qs-url").dispatchEvent(new Event("input"));
+          showToast("✅ Đã chuyển ảnh QR sang link sản phẩm!");
+        } catch (err) {
+          showToast("⚠ " + (err.message || "Không giải mã được ảnh QR."));
+        }
+      });
+    }
+
     function saveQuickShowcase(alsoDownloadFile) {
       if (!requireOwnerMode()) return;
       const titleVal = $("qs-title").value.trim();
@@ -4408,6 +4501,26 @@
       }
     }
 
+    if ($("ql-qr-file")) {
+      $("ql-qr-file").addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        try {
+          const decoded = await decodeQrFromImageFile(file);
+          const clean = sanitizeUrl(decoded) || decoded;
+          $("ql-url").value = clean;
+          const plat = detectLinkPlatformFromUrl(clean);
+          if ($("ql-platform")) $("ql-platform").value = plat;
+          if (!$("ql-title").value.trim() && plat !== "website") {
+            $("ql-title").value = `${PLATFORM_LABELS[plat] || "Liên kết"} Cá Nhân`;
+          }
+          showToast("✅ Đã chuyển ảnh QR sang link!");
+        } catch (err) {
+          showToast("⚠ " + (err.message || "Không đọc được mã QR từ ảnh."));
+        }
+      });
+    }
     if ($("ql-img-file")) {
       $("ql-img-file").addEventListener("change", (e) => {
         const file = e.target.files && e.target.files[0];
